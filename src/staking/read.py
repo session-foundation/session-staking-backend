@@ -105,35 +105,6 @@ class DBReaderStaking:
                 self.log.perf.end("get_contribution_contracts")
                 return parsed_contracts
 
-    def get_contribution_contracts_non_finalized(self):
-        self.log.perf.start("get_contribution_contracts")
-        with closing(sql_connect_in_read_mode(self.db_path)) as connection:
-            with closing(connection.cursor()) as cursor:
-                cursor.execute("""SELECT * FROM contribution_contracts""")
-                contracts = cursor.fetchall()
-
-                parsed_contracts = {}
-                for contract in contracts:
-                    contract_dict = DBContributionContract(*contract, contributors=[], events=[])
-                    parsed_contracts[contract_dict.address] = contract_dict
-
-                cursor.execute(
-                    """
-                    SELECT * FROM contribution_contracts_contributions where status < 3
-                    """
-                )
-                contributions = cursor.fetchall()
-                for contribution in contributions:
-                    contribution_dict = DBContributionContractContribution(*contribution)
-                    parsed_contracts[contribution_dict.contract_address].contributors.append(
-                        contribution_dict
-                    )
-
-                self.log.debug("Parsed contribution contracts: {}".format(len(parsed_contracts)))
-                self.log.perf.end("get_contribution_contracts")
-                return parsed_contracts
-
-
     def get_contribution_contract_addresses(self):
         self.log.perf.start("get_contribution_contracts")
         with closing(sql_connect_in_read_mode(self.db_path)) as connection:
