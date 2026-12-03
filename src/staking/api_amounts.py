@@ -10,6 +10,8 @@ AMOUNT_KEYS = frozenset({
     "total_contributed",
     "min_operator_contribution",
     "total_staked",
+    "new_token_staking_requirement",
+    "new_token_total_staked",
     "lifetime_liquidated_stakes",
     "lifetime_locked_stakes",
     "lifetime_rewards",
