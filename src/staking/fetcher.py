@@ -35,16 +35,16 @@ from ..web3client.contracts.service_node_rewards import ServiceNodeRewardsInterf
 from ..web3client.contracts.token import TokenInterface
 
 
-def sesh_rewards_entry(balance: dict, sesh_token: str) -> dict | None:
-    """The SESH figures of a get_accrued_rewards balance, or None when it holds no SESH.
+def rewards_by_token(balance: dict, sesh_token: str) -> dict[str, dict]:
+    """The figures of a get_accrued_rewards balance, by token.
 
     oxend 12 nests them per token under `amounts` and names the claimable amount `claimable`;
     earlier versions report SESH only, at the top level, with the claimable amount as `amount`.
     """
     amounts = balance.get("amounts")
     if amounts is None:
-        return {**balance, "claimable": balance.get("amount")}
-    return next((v for token, v in amounts.items() if token.lower() == sesh_token.lower()), None)
+        return {eth_format(sesh_token): {**balance, "claimable": balance.get("amount")}}
+    return {eth_format(token): entry for token, entry in amounts.items()}
 
 
 class App:
@@ -330,7 +330,10 @@ class App:
         rewards_info = self.get_rewards_info()
         self.db_writer.write_rewards_info_to_db(rewards_info)
         now = time.time()
-        self.db_writer.update_daily_rolling_rewards(rewards_info, current_height, now)
+        sesh = eth_format(config.backend.addr_token)
+        self.db_writer.update_daily_rolling_rewards(
+            [info for info in rewards_info if info.token == sesh], current_height, now
+        )
 
         self.log.info("Scheduled task finish")
 
@@ -549,20 +552,18 @@ class App:
 
                 address = eth_format(address)
 
-                entry = sesh_rewards_entry(balance, config.backend.addr_token)
-                if entry is None:
-                    continue
-
-                rewards_info.append(RewardsInfo(
-                    address=address,
-                    amount=parse_amount(entry.get("claimable")),
-                    lifetime_liquidated_stakes=parse_amount(entry.get("lifetime_liquidated_stakes")),
-                    lifetime_locked_stakes=parse_amount(entry.get("lifetime_locked_stakes")),
-                    lifetime_rewards=parse_amount(entry.get("lifetime_rewards")),
-                    lifetime_unlocked_stakes=parse_amount(entry.get("lifetime_unlocked_stakes")),
-                    locked_stakes=parse_amount(entry.get("locked_stakes")),
-                    timelocked_stakes=parse_amount(entry.get("timelocked_stakes")),
-                ))
+                for token, entry in rewards_by_token(balance, config.backend.addr_token).items():
+                    rewards_info.append(RewardsInfo(
+                        address=address,
+                        token=token,
+                        amount=parse_amount(entry.get("claimable")),
+                        lifetime_liquidated_stakes=parse_amount(entry.get("lifetime_liquidated_stakes")),
+                        lifetime_locked_stakes=parse_amount(entry.get("lifetime_locked_stakes")),
+                        lifetime_rewards=parse_amount(entry.get("lifetime_rewards")),
+                        lifetime_unlocked_stakes=parse_amount(entry.get("lifetime_unlocked_stakes")),
+                        locked_stakes=parse_amount(entry.get("locked_stakes")),
+                        timelocked_stakes=parse_amount(entry.get("timelocked_stakes")),
+                    ))
 
         except Exception as e:
             self.log.error("Error fetching and parsing rewards details")

@@ -247,25 +247,27 @@ class DBReaderStaking:
                 self.log.perf.end("get_contribution_addresses")
                 return addresses
 
-    def get_rewards_info(self):
+    def get_rewards_info(self) -> dict[str, dict[str, RewardsInfo]]:
+        """Each wallet's rewards, by token."""
         self.log.perf.start("get_rewards_info")
         with closing(sql_connect_in_read_mode(self.db_path)) as connection:
             with closing(connection.cursor()) as cursor:
                 cursor.execute("SELECT * FROM rewards_info")
-                rewards = [RewardsInfo(*info) for info in cursor.fetchall()]
-                rewards_info = {info.address: info for info in rewards}
+                rewards_info = {}
+                for row in cursor.fetchall():
+                    info = RewardsInfo(*row)
+                    rewards_info.setdefault(info.address, {})[info.token] = info
                 self.log.debug("Rewards info: {}".format(len(rewards_info)))
                 self.log.perf.end("get_rewards_info")
                 return rewards_info
 
-    def get_rewards_info_for_address(self, address: str):
+    def get_rewards_info_for_address(self, address: str, token: str) -> RewardsInfo | None:
         self.log.perf.start("get_rewards_info_for_address")
         with closing(sql_connect_in_read_mode(self.db_path)) as connection:
             with closing(connection.cursor()) as cursor:
-                cursor.execute("SELECT * FROM rewards_info WHERE address = ?", (address,))
-                if cursor.rowcount == 0:
-                    return None
-                info = RewardsInfo(*cursor.fetchone())
+                cursor.execute("SELECT * FROM rewards_info WHERE address = ? AND token = ?", (address, token))
+                row = cursor.fetchone()
+                info = RewardsInfo(*row) if row is not None else None
                 self.log.debug("Rewards info: {}".format(info))
                 self.log.perf.end("get_rewards_info_for_address")
                 return info

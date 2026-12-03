@@ -85,8 +85,35 @@ def _staking_tokens(conn: sqlite3.Connection):
     conn.execute("ALTER TABLE network_info ADD COLUMN new_token_total_staked TEXT")
 
 
+def _rewards_per_token(conn: sqlite3.Connection):
+    conn.execute("""
+        CREATE TABLE rewards_info_new (
+            address BLOB NOT NULL,
+            amount TEXT NOT NULL,
+            lifetime_liquidated_stakes TEXT NOT NULL,
+            lifetime_locked_stakes TEXT NOT NULL,
+            lifetime_rewards TEXT NOT NULL,
+            lifetime_unlocked_stakes TEXT NOT NULL,
+            locked_stakes TEXT NOT NULL,
+            timelocked_stakes TEXT NOT NULL,
+            claimed_stakes TEXT NOT NULL DEFAULT 0,
+            claimed_rewards TEXT NOT NULL DEFAULT 0,
+            token TEXT NOT NULL,
+
+            PRIMARY KEY (address, token)
+        )
+    """)
+    # Rewards were paid in SESH only until the upgrade.
+    conn.execute(
+        "INSERT INTO rewards_info_new SELECT *, ? FROM rewards_info", (eth_format(config.backend.addr_token),)
+    )
+    conn.execute("DROP TABLE rewards_info")
+    conn.execute("ALTER TABLE rewards_info_new RENAME TO rewards_info")
+
+
 # Append only: a migration's position is its version number.
 MIGRATIONS = [
     _amounts_as_text,
     _staking_tokens,
+    _rewards_per_token,
 ]

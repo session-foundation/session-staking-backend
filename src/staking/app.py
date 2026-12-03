@@ -10,6 +10,7 @@ from eth_typing import ChecksumAddress
 from uwsgidecorators import timer
 from werkzeug.exceptions import GatewayTimeout
 
+from .. import config as backend_config
 from .api_amounts import amounts_as_text
 from .contract_filters import parse_contract_address, parse_contract_statuses
 from .dataclasses import ArbitrumInfo, RewardsInfo, DailyRewardInfoNode
@@ -568,16 +569,15 @@ def create_app(config: StakingAppConfig) -> App:
         return app.cache.get(f"rewards_info", getter=app.db_reader.get_rewards_info,
                              invalidate_timestamp=get_next_block_timestamp_est())
 
-    def get_rewards_info_for_address_cached(eth_wal: str):
-        address = eth_format(eth_wal)
-        rewards_info = get_rewards_info_cached()
-        return rewards_info.get(address, RewardsInfo(address=address, amount=0, lifetime_liquidated_stakes=0,
-                                                     lifetime_locked_stakes=0, lifetime_rewards=0,
-                                                     lifetime_unlocked_stakes=0, locked_stakes=0,
-                                                     timelocked_stakes=0))
-
     def get_rewards_info_response(eth_wal: str):
-        return json_res({"rewards": get_rewards_info_for_address_cached(eth_wal)})
+        address = eth_format(eth_wal)
+        by_token = get_rewards_info_cached().get(address, {})
+        sesh = eth_format(backend_config.backend.addr_token)
+        empty_sesh = RewardsInfo(address=address, amount=0, lifetime_liquidated_stakes=0, lifetime_locked_stakes=0,
+                                 lifetime_rewards=0, lifetime_unlocked_stakes=0, locked_stakes=0,
+                                 timelocked_stakes=0, token=sesh)
+        # `rewards` stays SESH-only, as clients from before the upgrade read it.
+        return json_res({"rewards": by_token.get(sesh, empty_sesh), "rewards_by_token": by_token})
 
     def get_rewards_signature_response(eth_wal: str):
         try:

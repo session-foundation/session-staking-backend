@@ -8,7 +8,7 @@ from .. import config
 from ..db.migrate import init_or_migrate_db
 from ..log import Log
 from ..util.parse import parse_amount
-from .fetcher import App, sesh_rewards_entry
+from .fetcher import App, rewards_by_token
 from .migrations import MIGRATIONS
 from .read import DBReaderStaking
 from .write import DBWriterStaking
@@ -118,32 +118,33 @@ def test_parse_amount(value, expected):
     assert parse_amount(value) == expected
 
 
-def test_rewards_entry_of_both_oxend_versions():
+def test_rewards_of_both_oxend_versions_by_token():
     old = {"address": OPERATOR, "amount": 5, "lifetime_rewards": 7}
-    assert sesh_rewards_entry(old, SESH) == {**old, "claimable": 5}
+    assert rewards_by_token(old, SESH.lower()) == {SESH: {**old, "claimable": 5}}
 
-    sesh = {"claimable": "0x5", "lifetime_rewards": "0x7"}
-    new = {"address": OPERATOR, "amounts": {SESH.lower(): sesh, FOLD: {"claimable": "0x9"}}}
-    assert sesh_rewards_entry(new, SESH) == sesh
-
-    assert sesh_rewards_entry({"address": OPERATOR, "amounts": {FOLD: {"claimable": "0x9"}}}, SESH) is None
+    sesh, fold = {"claimable": "0x5"}, {"claimable": "0x9"}
+    new = {"address": OPERATOR, "amounts": {SESH.lower(): sesh, FOLD: fold}}
+    assert rewards_by_token(new, SESH) == {SESH: sesh, FOLD: fold}
 
 
-def test_rewards_info_reads_the_sesh_amounts_of_both_versions(sesh_config):
+def test_rewards_info_has_a_row_per_wallet_and_token(sesh_config):
     fold_only = "0xB0CefD61ddB88176Fb972955341adC6c1d05230e"
     rpc = FakeRPC(get_accrued_rewards={"status": "OK", "balances": [
         {"address": OPERATOR, "amounts": {
             SESH: {"claimable": "0x10", "lifetime_liquidated_stakes": "0x0", "lifetime_locked_stakes": "0x20",
                    "lifetime_rewards": "0x30", "lifetime_unlocked_stakes": "0x0", "locked_stakes": "0x20",
                    "timelocked_stakes": "0x0"},
-            FOLD: {"claimable": hex(10**21), "lifetime_rewards": hex(10**21)},
+            FOLD.lower(): {"claimable": hex(10**21), "lifetime_rewards": hex(10**21)},
         }},
         {"address": fold_only, "amounts": {FOLD: {"claimable": "0x1"}}},
     ]})
 
-    [info] = fetcher(rpc).get_rewards_info()
+    rows = {(i.address, i.token): i for i in fetcher(rpc).get_rewards_info()}
 
-    assert (info.address, info.amount, info.lifetime_rewards, info.locked_stakes) == (OPERATOR, 16, 48, 32)
+    assert set(rows) == {(OPERATOR, SESH), (OPERATOR, FOLD), (fold_only, FOLD)}
+    sesh = rows[(OPERATOR, SESH)]
+    assert (sesh.amount, sesh.lifetime_rewards, sesh.locked_stakes) == (16, 48, 32)
+    assert rows[(OPERATOR, FOLD)].amount == 10**21
 
 
 def test_nodes_of_both_formats_are_stored_with_their_token(tmp_path, sesh_config):

@@ -224,6 +224,8 @@ class RewardsInfo:
     # Amount of tokens that have been claimed from the rewards that have been earned from the nodes this address has
     # staked into.
     claimed_rewards: int = 0
+    # The token all these amounts are in.
+    token: str | None = None
 
     def __post_init__(self):
         _amounts_from_db(

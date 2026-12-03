@@ -70,6 +70,15 @@ def test_contribution_contract_listens_to_refunded_not_grandfathered():
     assert all(len(t) == 1 for t in topics.values())
 
 
+def raw_log(topics: list, amount: int, block: int):
+    """A log from the rewards contract whose only unindexed argument is `amount`."""
+    return AttributeDict({
+        "address": ADDRESS, "topics": topics, "data": HexBytes(encode(["uint256"], [amount])),
+        "logIndex": 0, "transactionIndex": 0, "transactionHash": HexBytes(block.to_bytes(32, "big")),
+        "blockHash": HexBytes(bytes(32)), "blockNumber": block,
+    })
+
+
 def claim_log(token: str | None, amount: int, block: int):
     def indexed(address):
         return HexBytes(bytes(12) + HexBytes(address))
@@ -78,26 +87,41 @@ def claim_log(token: str | None, amount: int, block: int):
         topics = [HexBytes(keccak(text="RewardsClaimed(address,uint256)")), indexed(WALLET)]
     else:
         topics = [HexBytes(keccak(text="RewardsClaimed(address,address,uint256)")), indexed(WALLET), indexed(token)]
-    return AttributeDict({
-        "address": ADDRESS, "topics": topics, "data": HexBytes(encode(["uint256"], [amount])),
-        "logIndex": 0, "transactionIndex": 0, "transactionHash": HexBytes(block.to_bytes(32, "big")),
-        "blockHash": HexBytes(bytes(32)), "blockNumber": block,
-    })
+    return raw_log(topics, amount, block)
 
 
-def test_each_claim_version_decodes_and_only_sesh_claims_update_rewards_info(tmp_path):
+def test_each_claim_version_decodes_and_counts_against_its_token(tmp_path):
     db = str(tmp_path / "db.db")
     init_or_migrate_db(db, "src/staking/schema.sql", MIGRATIONS)
     snr = rewards(db)
     abis = {event().topic: event._get_event_abi() for event in snr.get_events(ADDRESS)}
-    snr.db_writer.write_rewards_info_to_db([RewardsInfo(WALLET, 0, 0, 1000, 1000, 0, 0, 0)])
+    snr.db_writer.write_rewards_info_to_db([
+        RewardsInfo(WALLET, 0, 0, 1000, 1000, 0, 0, 0, token=SESH),
+        RewardsInfo(WALLET, 0, 0, 10**22, 10**22, 0, 0, 0, token=FOLD),
+    ])
 
     for log in (claim_log(None, 10, 1), claim_log(SESH, 20, 2), claim_log(FOLD, 10**21, 3)):
         data = get_event_data(AsyncWeb3().codec, abis[log["topics"][0].to_0x_hex()], log)
         asyncio.run(snr.handle_event(data))
 
-    info = snr.db_reader.get_rewards_info_for_address(WALLET)
-    assert (info.claimed_stakes, info.claimed_rewards) == (0, 30)
+    sesh = snr.db_reader.get_rewards_info_for_address(WALLET, SESH)
+    fold = snr.db_reader.get_rewards_info_for_address(WALLET, FOLD)
+    assert (sesh.claimed_stakes, sesh.claimed_rewards) == (0, 30)
+    assert (fold.claimed_stakes, fold.claimed_rewards) == (0, 10**21)
     claims = snr.db_reader.get_arbitrum_events_by_names(["RewardsClaimed"])
     assert [e.args.get("amount") for e in claims] == [10, 20, 10**21]
     assert [e.args.get("token") for e in claims] == [None, SESH, FOLD]
+
+
+def test_a_new_token_requirement_update_is_stored_under_its_amount(tmp_path):
+    db = str(tmp_path / "db.db")
+    init_or_migrate_db(db, "src/staking/schema.sql", MIGRATIONS)
+    snr = rewards(db)
+    abis = {event().topic: event._get_event_abi() for event in snr.get_events(ADDRESS)}
+    requirement = 16_000 * 10**18
+    log = raw_log([HexBytes(keccak(text="NewTokenStakingRequirementUpdated(uint256)"))], requirement, 1)
+
+    asyncio.run(snr.handle_event(get_event_data(AsyncWeb3().codec, abis[log["topics"][0].to_0x_hex()], log)))
+
+    (stored,) = snr.db_reader.get_arbitrum_events_by_names(["NewTokenStakingRequirementUpdated"])
+    assert (stored.main_arg, stored.args["newRequirement"]) == (str(requirement), requirement)

@@ -151,7 +151,7 @@ CREATE TABLE network_info (
 CREATE INDEX network_info_block_height_idx ON network_info(block_height DESC);
 
 CREATE TABLE rewards_info (
-    address BLOB NOT NULL PRIMARY KEY,
+    address BLOB NOT NULL,
     amount TEXT NOT NULL,
     lifetime_liquidated_stakes TEXT NOT NULL,
     lifetime_locked_stakes TEXT NOT NULL,
@@ -160,7 +160,10 @@ CREATE TABLE rewards_info (
     locked_stakes TEXT NOT NULL,
     timelocked_stakes TEXT NOT NULL,
     claimed_stakes TEXT NOT NULL DEFAULT 0,
-    claimed_rewards TEXT NOT NULL DEFAULT 0
+    claimed_rewards TEXT NOT NULL DEFAULT 0,
+    token TEXT NOT NULL,
+
+    PRIMARY KEY (address, token)
 );
 
 CREATE TABLE daily_rewards_info (

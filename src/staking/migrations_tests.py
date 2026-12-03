@@ -58,7 +58,9 @@ def test_a_new_database_is_in_wal_mode(tmp_path):
         assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
 
 
-def test_migration_keeps_every_amount_exactly(tmp_path):
+def test_migration_keeps_every_amount_exactly(tmp_path, monkeypatch):
+    sesh = "0x42C2E650D8DBc8B04756417be2445EaD4185EDE5"
+    monkeypatch.setattr(config.backend, "addr_token", sesh.lower())
     db = str(tmp_path / "old.db")
     make_v0(db)
 
@@ -66,7 +68,7 @@ def test_migration_keeps_every_amount_exactly(tmp_path):
 
     with sqlite3.connect(db) as conn:
         assert conn.execute("SELECT * FROM rewards_info").fetchall() == [
-            ("0xaa", str(BIG), "1", "2", str(BIG - 1), "3", "4", "5", "6", "7")
+            ("0xaa", str(BIG), "1", "2", str(BIG - 1), "3", "4", "5", "6", "7", sesh)
         ]
         assert conn.execute("SELECT * FROM contribution_contracts_contributions").fetchall() == [
             ("0xbb", str(BIG), None, "0xcc", None)
@@ -91,12 +93,29 @@ def test_amounts_beyond_sqlite_integers_round_trip(tmp_path):
     writer = DBWriterStaking(db_path=db, log_level="ERROR")
     reader = DBReaderStaking(db_path=db, log_level="ERROR")
 
-    writer.write_rewards_info_to_db([RewardsInfo("0xaa", fold, 1, fold + 1, fold + 2, 3, 4, 5)])
-    writer.write_update_rewards_claim_amounts("0xaa", fold + 3, 6)
+    writer.write_rewards_info_to_db([RewardsInfo("0xaa", fold, 1, fold + 1, fold + 2, 3, 4, 5, token="0xbb")])
+    writer.write_update_rewards_claim_amounts("0xaa", "0xbb", fold + 3, 6)
 
-    assert reader.get_rewards_info_for_address("0xaa") == RewardsInfo(
-        "0xaa", fold, 1, fold + 1, fold + 2, 3, 4, 5, fold + 3, 6
+    assert reader.get_rewards_info_for_address("0xaa", "0xbb") == RewardsInfo(
+        "0xaa", fold, 1, fold + 1, fold + 2, 3, 4, 5, fold + 3, 6, "0xbb"
     )
+
+
+def test_events_with_amounts_past_sqlite_integers_are_stored(tmp_path):
+    from ..web3client.event_scanner import ProcessedEvent
+
+    db = str(tmp_path / "new.db")
+    init_or_migrate_db(db, SCHEMA, MIGRATIONS)
+    writer = DBWriterStaking(db_path=db, log_level="ERROR")
+    fold = 16_000 * 10**18
+    event = ProcessedEvent(name="StakingRequirementUpdated", args={"newRequirement": fold}, log_index=0,
+                           block=1, main_arg=fold, tx="0x01")
+
+    writer.write_arbitrum_event_to_db(event)
+    writer.write_arbitrum_events_to_db([ProcessedEvent(**{**event.__dict__, "log_index": 1})])
+
+    with sqlite3.connect(db) as conn:
+        assert conn.execute("SELECT main_arg FROM arbitrum_events").fetchall() == [(str(fold),), (str(fold),)]
 
 
 def test_nodes_stored_before_the_upgrade_are_sesh_stakes(tmp_path, monkeypatch):

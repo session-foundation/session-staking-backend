@@ -13,6 +13,13 @@ from ..web3client.abi_manager import ABIData
 from ..web3client.event_scanner import ProcessedEvent
 
 
+
+def _main_arg_to_db(main_arg) -> str | None:
+    # An event's main argument can be a token amount past SQLite's 64-bit INTEGER (a staking
+    # requirement or claim threshold in an 18-decimal token), which sqlite3 refuses to bind as an int.
+    return None if main_arg is None else str(main_arg)
+
+
 class DBWriterStaking:
     def __init__(self, db_path: str, log_level: int, perf: bool = False):
         self.log = Log("db_writer", log_level, enable_perf=perf).logger
@@ -434,10 +441,11 @@ class DBWriterStaking:
                         lifetime_rewards,
                         lifetime_unlocked_stakes,
                         locked_stakes,
-                        timelocked_stakes
+                        timelocked_stakes,
+                        token
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(address) DO UPDATE SET
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(address, token) DO UPDATE SET
                         amount = excluded.amount,
                         lifetime_liquidated_stakes = excluded.lifetime_liquidated_stakes,
                         lifetime_locked_stakes = excluded.lifetime_locked_stakes,
@@ -455,7 +463,8 @@ class DBWriterStaking:
                             amount_to_db(info.lifetime_rewards),
                             amount_to_db(info.lifetime_unlocked_stakes),
                             amount_to_db(info.locked_stakes),
-                            amount_to_db(info.timelocked_stakes)
+                            amount_to_db(info.timelocked_stakes),
+                            info.token,
                         )
                         for info in rewards_info
                     ),
@@ -519,18 +528,18 @@ class DBWriterStaking:
                 self.log.perf.end("update_daily_rolling_rewards")
 
 
-    def write_update_rewards_claim_amounts(self, address: str, claimed_stakes: int, claimed_rewards: int):
+    def write_update_rewards_claim_amounts(self, address: str, token: str, claimed_stakes: int, claimed_rewards: int):
         self.log.perf.start("write_update_rewards_claim_amounts")
         with closing(sql_connect_in_write_mode(self.db_path)) as connection:
             connection.execute("BEGIN")
             with closing(connection.cursor()) as cursor:
-                self.log.debug(f"Updating rewards claim amounts for {address}")
+                self.log.debug(f"Updating rewards claim amounts for {address} in {token}")
                 self.log.perf.start("write_update_rewards_claim_amounts -> update rewards claim amounts")
                 cursor.execute(
                     """
-                    UPDATE rewards_info SET claimed_stakes = ?, claimed_rewards = ? WHERE address = ?
+                    UPDATE rewards_info SET claimed_stakes = ?, claimed_rewards = ? WHERE address = ? AND token = ?
                     """,
-                    (amount_to_db(claimed_stakes), amount_to_db(claimed_rewards), address),
+                    (amount_to_db(claimed_stakes), amount_to_db(claimed_rewards), address, token),
                 )
                 updated_rows = cursor.rowcount
                 self.log.perf.end("write_update_rewards_claim_amounts -> update rewards claim amounts")
@@ -588,7 +597,7 @@ class DBWriterStaking:
                         Web3.to_json(dict(event.args)),
                         event.block,
                         event.log_index,
-                        event.main_arg,
+                        _main_arg_to_db(event.main_arg),
                         event.name,
                         event.tx,
                     ),
@@ -643,7 +652,7 @@ class DBWriterStaking:
                             Web3.to_json(dict(event.args)),
                             event.block,
                             event.log_index,
-                            event.main_arg,
+                            _main_arg_to_db(event.main_arg),
                             event.name,
                             event.tx,
                         )
