@@ -333,13 +333,6 @@ def create_app(config: StakingAppConfig) -> App:
     def route_get_abi_names():
         return json_res({"names": list(get_cached_allowed_contract_names())})
 
-    @app.route("/contract/abis")
-    def route_get_abis():
-        return json_res(
-            {"abis": app.cache.get("abis_all", getter=app.db_reader.get_smart_contract_abis,
-                                   ttl=config.stale_time_seconds_contract_abis)}
-        )
-
     @app.route("/contract/addresses")
     def get_contract_addresses():
         return json_res(
@@ -434,21 +427,6 @@ def create_app(config: StakingAppConfig) -> App:
         except Exception as e:
             app.logger.error(f"Exception: {e}")
             return flask.abort(500, e)
-
-    @app.route("/contract/abi/<contract_name>")
-    def get_abi(contract_name: str):
-        if contract_name not in get_cached_allowed_contract_names():
-            return flask.abort(404, f"Contract {contract_name} not found")
-
-        return json_res(
-            {
-                "contract": app.cache.get(
-                    "abi-{}".format(contract_name), getter=app.db_reader.get_smart_contract_abi,
-                    getter_args=contract_name,
-                    ttl=config.stale_time_seconds_contract_abis
-                )
-            }
-        )
 
     @app.route("/contract/address/<contract_name>")
     def get_contract_address(contract_name: str):

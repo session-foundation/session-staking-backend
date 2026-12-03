@@ -3,7 +3,7 @@ from contextlib import closing
 
 from ..db.read import DBReader
 from .dataclasses import DBNode, DBContributionMain, DBNetworkInfo, DBContributionContract, \
-    DBContributionContractContribution, SmartContractABI, ArbitrumInfo, VestingContract, RewardsInfo, \
+    DBContributionContractContribution, ArbitrumInfo, VestingContract, RewardsInfo, \
     DailyRewardInfoNode
 from ..db.util import sql_connect_in_read_mode
 from ..log import Log
@@ -266,35 +266,6 @@ class DBReaderStaking:
                 cursor.execute("SELECT block, lifetime_rewards, timestamp FROM daily_rewards_info WHERE address = ? AND block >= ?", (address, from_block))
                 info = [DailyRewardInfoNode(*node) for node in cursor.fetchall()]
                 return info
-
-    def get_smart_contract_abis(self):
-        self.log.perf.start("get_smart_contract_abis")
-        with closing(sql_connect_in_read_mode(self.db_path)) as connection:
-            with closing(connection.cursor()) as cursor:
-                cursor.execute(
-                    """
-                    SELECT * FROM smart_contract_abis
-                    """
-                )
-                abis = [SmartContractABI(*abi) for abi in cursor.fetchall()]
-                self.log.debug("Smart contract abis: {}".format(len(abis)))
-                self.log.perf.end("get_smart_contract_abis")
-                return abis
-
-    def get_smart_contract_abi(self, name: str):
-        self.log.perf.start("get_smart_contract_abi")
-        with closing(sql_connect_in_read_mode(self.db_path)) as connection:
-            with closing(connection.cursor()) as cursor:
-                cursor.execute(
-                    """
-                    SELECT * FROM smart_contract_abis WHERE name = ?
-                    """,
-                    (name,),
-                )
-                abi = SmartContractABI(*cursor.fetchone())
-                self.log.debug("Smart contract abi: {}".format(abi))
-                self.log.perf.end("get_smart_contract_abi")
-                return abi
 
     def get_smart_contract_names(self) -> list[str]:
         self.log.perf.start("get_smart_contract_names")

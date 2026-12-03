@@ -156,16 +156,6 @@ class DBContributionContractContribution:
 
 
 @dataclass
-class SmartContractABI:
-    name: str
-    abi: dict
-    bytecode: bytes
-    deployed_bytecode: bytes
-
-    def __post_init__(self):
-        self.abi = json.loads(self.abi)
-
-@dataclass
 class ArbitrumEvent:
     block: int
     tx: str
