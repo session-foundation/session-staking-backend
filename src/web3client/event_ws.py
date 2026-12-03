@@ -212,13 +212,13 @@ async def init_global_contracts(w3: AsyncWeb3, config: EventScannerConfig):
     sn_contrib_factory.queue_past_events_for_scanning(address=config.addr_sn_contrib_factory)
     event_addresses.add(config.addr_sn_contrib_factory)
     for event in sn_contrib_factory.get_events(config.addr_sn_contrib_factory):
-        topic_map[event().topic] = (sn_contrib_factory.event_abis[event.name], sn_contrib_factory.handle_event)
+        topic_map[event().topic] = (event._get_event_abi(), sn_contrib_factory.handle_event)
 
-    snr = ServiceNodeRewards(w3=w3, db_writer=global_db_writer, db_reader=global_db_reader, log=log, event_queue=event_queue)
+    snr = ServiceNodeRewards(w3=w3, db_writer=global_db_writer, db_reader=global_db_reader, log=log, event_queue=event_queue, sesh_token=config.addr_token)
     snr.queue_past_events_for_scanning(config.addr_sn_rewards)
     event_addresses.add(config.addr_sn_rewards)
     for event in snr.get_events(config.addr_sn_rewards):
-        topic_map[event().topic] = (snr.event_abis[event.name], snr.handle_event)
+        topic_map[event().topic] = (event._get_event_abi(), snr.handle_event)
 
     rrp = RewardRatePool(w3=w3, db_writer=global_db_writer, log=log, event_queue=event_queue)
     rrp.queue_past_events_for_scanning(
@@ -226,14 +226,14 @@ async def init_global_contracts(w3: AsyncWeb3, config: EventScannerConfig):
     )
     event_addresses.add(config.addr_reward_rate_pool)
     for event in rrp.get_events(config.addr_reward_rate_pool):
-        topic_map[event().topic] = (rrp.event_abis[event.name], rrp.handle_event)
+        topic_map[event().topic] = (event._get_event_abi(), rrp.handle_event)
 
     osu = Ownable2StepUpgradeable(w3=w3, db_writer=global_db_writer, log=log, event_queue=event_queue)
     osu.queue_past_events_for_scanning(
         [config.addr_sn_contrib_factory, config.addr_sn_rewards, config.addr_reward_rate_pool]
     )
     for event in osu.get_events([config.addr_sn_contrib_factory, config.addr_sn_rewards, config.addr_reward_rate_pool]):
-        topic_map[event().topic] = (osu.event_abis[event.name], osu._handle_event)
+        topic_map[event().topic] = (event._get_event_abi(), osu._handle_event)
 
 
     pu = PausableUpgradeable(w3=w3, db_writer=global_db_writer, log=log, event_queue=event_queue)
@@ -241,14 +241,14 @@ async def init_global_contracts(w3: AsyncWeb3, config: EventScannerConfig):
         [config.addr_sn_contrib_factory, config.addr_sn_rewards]
     )
     for event in pu.get_events([config.addr_sn_contrib_factory, config.addr_sn_rewards]):
-        topic_map[event().topic] = (pu.event_abis[event.name], pu._handle_event)
+        topic_map[event().topic] = (event._get_event_abi(), pu._handle_event)
 
     ierc = IERC1967(w3=w3, db_writer=global_db_writer, log=log, event_queue=event_queue)
     ierc.queue_past_events_for_scanning(
         [config.addr_sn_contrib_factory, config.addr_sn_rewards, config.addr_reward_rate_pool]
     )
     for event in ierc.get_events([config.addr_sn_contrib_factory, config.addr_sn_rewards, config.addr_reward_rate_pool]):
-        topic_map[event().topic] = (ierc.event_abis[event.name], ierc._handle_event)
+        topic_map[event().topic] = (event._get_event_abi(), ierc._handle_event)
 
     if config.ws_watch_token_events:
         log.warning("Watching all token events, this may greatly increase the rescan time (ws_watch_token_events=True)")
@@ -256,7 +256,7 @@ async def init_global_contracts(w3: AsyncWeb3, config: EventScannerConfig):
         tok.queue_past_events_for_scanning(config.addr_token)
 
         for event in tok.get_events(config.addr_token):
-           topic_map[event().topic] = (tok.event_abis[event.name], tok.handle_event)
+           topic_map[event().topic] = (event._get_event_abi(), tok.handle_event)
 
     for topic in topic_map.keys():
         log.info(f"Added topic: {topic}")

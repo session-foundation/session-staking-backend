@@ -4,7 +4,6 @@ from eth_typing import ChecksumAddress
 from web3 import AsyncWeb3
 from web3.contract.async_contract import AsyncContractEvent
 from web3.types import EventData
-from web3.utils.subscriptions import EthSubscriptionContext
 
 from src.staking.read import DBReaderStaking
 from src.staking.write import DBWriterStaking
@@ -52,9 +51,10 @@ class ServiceNodeRewards(ContractWS):
     name = "ServiceNodeRewards"
 
     def __init__(self, w3: AsyncWeb3, db_writer: DBWriterStaking, db_reader: DBReaderStaking, log: logging,
-                 event_queue: EventQueueManager | None = None):
+                 event_queue: EventQueueManager | None = None, sesh_token: ChecksumAddress | None = None):
         super().__init__(self.name, w3, db_writer, log, event_queue)
         self.db_reader = db_reader
+        self.sesh_token = sesh_token
 
     @staticmethod
     def get_main_arg(event: EventData):
@@ -78,34 +78,35 @@ class ServiceNodeRewards(ContractWS):
         main_arg = ServiceNodeRewards.get_main_arg(event)
         assert main_arg is not None
 
-        if event.event == "RewardsClaimed":
+        if event.event == "RewardsClaimed" and self.is_sesh_claim(event):
             handle_claim(event, self.db_writer, self.db_reader, self.log)
 
         return await self._handle_event(event, main_arg=main_arg)
 
-    async def handle_event_sub(self, event: EthSubscriptionContext):
-        return await self.handle_event(self._parse_event(event))
+    def is_sesh_claim(self, event: EventData) -> bool:
+        # rewards_info holds SESH amounts only; claims in other tokens are recorded as events and nothing else.
+        token = event.args.get("token")
+        return token is None or (self.sesh_token is not None and token.lower() == self.sesh_token.lower())
 
     def get_events(self, address: ChecksumAddress) -> list[AsyncContractEvent]:
-        events = self.factory(address).events
-        return [
-            events.NewSeededServiceNode,
-            events.NewServiceNodeV2,
-            events.ServiceNodeExitRequest,
-            events.ServiceNodeExit,
-            events.ServiceNodeLiquidated,
-            events.RewardsClaimed,
-            events.StakingRequirementUpdated,
-            events.ClaimThresholdUpdated,
-            events.ClaimCycleUpdated,
-            events.LiquidationRatiosUpdated,
-            events.BLSNonSignerThresholdMaxUpdated,
-        ]
+        return self.versioned_events(address, [
+            "NewSeededServiceNode",
+            "NewServiceNodeV2",
+            "NewServiceNodeV3",
+            "ServiceNodeExitRequest",
+            "ServiceNodeExit",
+            "ServiceNodeLiquidated",
+            "RewardsClaimed",
+            "StakingRequirementUpdated",
+            "ClaimThresholdUpdated",
+            "ClaimCycleUpdated",
+            "LiquidationRatiosUpdated",
+            "BLSNonSignerThresholdMaxUpdated",
+        ])
 
     def queue_past_events_for_scanning(self, address: ChecksumAddress):
         return queue_past_events_for_scanning(
             events=self.get_events(address),
             event_queue=self.event_queue,
-            event_abis=self.event_abis,
             handler_past=self.handle_event,
         )

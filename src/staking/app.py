@@ -80,7 +80,7 @@ class App(FlaskApp):
 
     def get_arbitrum_events(self):
         self.log.perf.start("get_arbitrum_sn_events")
-        missed_events = self.db_reader.get_arbitrum_events(from_block=self.arb_event_next_block, names=["NewServiceNodeV2", "ServiceNodeExitRequest", "ServiceNodeExit", "ServiceNodeLiquidated"])
+        missed_events = self.db_reader.get_arbitrum_events(from_block=self.arb_event_next_block, names=["NewServiceNodeV2", "NewServiceNodeV3", "ServiceNodeExitRequest", "ServiceNodeExit", "ServiceNodeLiquidated"])
         latest_block = self.arb_event_next_block - 1
 
         for event in missed_events:
@@ -200,7 +200,7 @@ def create_app(config: StakingAppConfig) -> App:
         events_exit = app.db_reader.get_arbitrum_events_by_name("ServiceNodeExit")
         sn_ids_exited = set([event.args["serviceNodeID"] for event in events_exit])
         new_seed_events = app.db_reader.get_arbitrum_events_by_name("NewSeededServiceNode")
-        new_sn_v2_events = app.db_reader.get_arbitrum_events_by_name("NewServiceNodeV2")
+        new_sn_events = app.db_reader.get_arbitrum_events_by_names(["NewServiceNodeV2", "NewServiceNodeV3"])
         node_dict = {}
 
         for event in new_seed_events:
@@ -211,7 +211,7 @@ def create_app(config: StakingAppConfig) -> App:
                 "in": sn_id not in sn_ids_exited
             }
 
-        for event in new_sn_v2_events:
+        for event in new_sn_events:
             sn_id = event.args["serviceNodeID"]
             node_dict[sn_id] = {
                 "bls": parse_bls_pubkey(event.args.get("pubkey")),
@@ -233,7 +233,7 @@ def create_app(config: StakingAppConfig) -> App:
         events_exit = app.db_reader.get_arbitrum_events_by_name("ServiceNodeExit")
         sn_ids_exited = set([event.args["serviceNodeID"] for event in events_exit])
         new_seed_events = app.db_reader.get_arbitrum_events_by_name("NewSeededServiceNode")
-        new_sn_v2_events = app.db_reader.get_arbitrum_events_by_name("NewServiceNodeV2")
+        new_sn_events = app.db_reader.get_arbitrum_events_by_names(["NewServiceNodeV2", "NewServiceNodeV3"])
         contract_id_map = {}
 
         for event in new_seed_events:
@@ -241,7 +241,7 @@ def create_app(config: StakingAppConfig) -> App:
             if sn_id not in sn_ids_exited:
                 contract_id_map[parse_bls_pubkey(event.args["blsPubkey"])] = sn_id
 
-        for event in new_sn_v2_events:
+        for event in new_sn_events:
             sn_id = event.args["serviceNodeID"]
             if sn_id not in sn_ids_exited:
                 contract_id_map[parse_bls_pubkey(event.args["pubkey"])] = sn_id

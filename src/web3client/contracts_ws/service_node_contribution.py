@@ -5,7 +5,6 @@ from eth_typing import ChecksumAddress
 from web3 import AsyncWeb3
 from web3.contract.async_contract import AsyncContractEvent
 from web3.types import EventData
-from web3.utils.subscriptions import EthSubscriptionContext
 
 from src.staking.read import DBReaderStaking
 from src.staking.write import DBWriterStaking
@@ -144,6 +143,10 @@ class ContributionContract:
             case "Reset":
                 return self.update_reset()
 
+            case "RefundedNotGrandfathered":
+                # The Reset emitted right after it clears the contract.
+                return None
+
             case _:
                 return self.log.warning(f"Unknown event to process: {event}")
 
@@ -165,6 +168,7 @@ class ServiceNodeContribution(ContractWS):
         "UpdatePubkeys",
         "UpdateReservedContributors",
         "Reset",
+        "RefundedNotGrandfathered",
     ]
 
     def __init__(self, w3: AsyncWeb3, db_writer: DBWriterStaking, db_reader: DBReaderStaking, log: logging,
@@ -181,13 +185,8 @@ class ServiceNodeContribution(ContractWS):
         )
         tracked_contracts[event.address].process_event(event)
 
-    async def handle_event_sub(self, event: EthSubscriptionContext):
-        return await self.handle_event(self._parse_event(event))
-
-
     def get_events(self, address: ChecksumAddress) -> list[AsyncContractEvent]:
-        events = self.factory(address[0] if isinstance(address, list) else address).events
-        return [events[name] for name in self.event_names]
+        return self.versioned_events(address[0] if isinstance(address, list) else address, self.event_names)
 
     def queue_past_events_for_scanning(self, address: ChecksumAddress | list[ChecksumAddress], start_block: int = 0):
         event_list = self.get_events(address)
@@ -198,7 +197,6 @@ class ServiceNodeContribution(ContractWS):
         return queue_past_events_for_scanning(
             events=event_list,
             event_queue=self.event_queue,
-            event_abis=self.event_abis,
             handler_past=self.handle_event,
             start_block=start_block,
         )

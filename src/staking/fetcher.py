@@ -5,7 +5,7 @@ import time
 
 import eth_utils
 
-from ..config_validate import validate_log_config, validate_contract_addresses, validate_web3_client, validate_oxen_rpc
+from ..config_validate import validate_log_config, validate_contract_addresses, validate_oxen_rpc
 from ..staking.arbitrum import (
     get_new_contribution_contracts,
     update_contribution_contract_details, populate_events_with_main_arg,
@@ -51,8 +51,9 @@ class App:
             self.log.warning(
                 "Arbitrum updates are disabled because ws_enabled is set to True, the separate websocket fetcher should be used instead")
         else:
-            self.log.info("Arbitrum updates are enabled")
-            validate_web3_client(config)
+            # The polling scanner decodes with the bundled pre-upgrade ABIs: no NewServiceNodeV3, no upgraded claim.
+            raise RuntimeError(
+                "ws_enabled = False is not supported: run the websocket listener (src/app_events.py) and leave it on")
 
         validate_oxen_rpc(config.backend)
 
@@ -140,7 +141,6 @@ class App:
             max_events=config.backend.max_time_keeper_events,
         )
 
-        self.last_new_sn_event = 0
         self.contract_id_map = {}
 
         self.bootstrap()
@@ -320,10 +320,8 @@ class App:
             nodes: list[ServiceNode] = res.get("service_node_states")
             self.log.debug("Fetched {} service nodes".format(len(nodes)))
 
-            new_seed_events = self.db_reader.get_arbitrum_events_by_name("NewSeededServiceNode",
-                                                                        from_block=self.last_new_sn_event + 1)
-            new_sn_events = self.db_reader.get_arbitrum_events_by_name("NewServiceNodeV2",
-                                                                       from_block=self.last_new_sn_event + 1)
+            new_seed_events = self.db_reader.get_arbitrum_events_by_name("NewSeededServiceNode")
+            new_sn_events = self.db_reader.get_arbitrum_events_by_names(["NewServiceNodeV2", "NewServiceNodeV3"])
 
             if len(new_seed_events)== 0 and len(new_sn_events) == 0:
                 self.log.warning("No new service node events found, waiting for new events")
@@ -331,13 +329,9 @@ class App:
 
             for event in new_seed_events:
                 self.contract_id_map[parse_bls_pubkey(event.args["blsPubkey"])] = event.args["serviceNodeID"]
-                if event.block > self.last_new_sn_event:
-                    self.last_new_sn_event = event.block
 
             for event in new_sn_events:
                 self.contract_id_map[parse_bls_pubkey(event.args["pubkey"])] = event.args["serviceNodeID"]
-                if event.block > self.last_new_sn_event:
-                    self.last_new_sn_event = event.block
 
             for node in nodes:
                 pubkey_bls = None

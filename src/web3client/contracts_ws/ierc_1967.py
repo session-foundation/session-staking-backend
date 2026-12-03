@@ -34,6 +34,5 @@ class IERC1967(ContractWS):
         return queue_past_events_for_scanning(
             events=event_list,
             event_queue=self.event_queue,
-            event_abis=self.event_abis,
             handler_past=self._handle_event,
         )

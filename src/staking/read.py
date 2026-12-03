@@ -352,20 +352,20 @@ class DBReaderStaking:
                 self.log.perf.end("get_arbitrum_events")
                 return events
 
-    def get_arbitrum_events_by_name(self, name: str, from_block = 0):
-        self.log.perf.start("get_arbitrum_events_by_name")
-        assert from_block >= 0, "from_block must be >= 0"
+    def get_arbitrum_events_by_name(self, name: str):
+        return self.get_arbitrum_events_by_names([name])
+
+    def get_arbitrum_events_by_names(self, names: list[str]):
+        self.log.perf.start("get_arbitrum_events_by_names")
         with closing(sql_connect_in_read_mode(self.db_path)) as connection:
             with closing(connection.cursor()) as cursor:
                 cursor.execute(
-                    """
-                    SELECT * FROM arbitrum_events WHERE name = ?
-                    """,
-                    (name,),
+                    "SELECT * FROM arbitrum_events WHERE name IN ({})".format(",".join(["?"] * len(names))),
+                    tuple(names),
                 )
                 events = [ProcessedEvent(*event) for event in cursor.fetchall()]
                 self.log.debug("Arbitrum events: {}".format(len(events)))
-                self.log.perf.end("get_arbitrum_events_by_name")
+                self.log.perf.end("get_arbitrum_events_by_names")
                 return events
 
     def get_arbitrum_events_by_main_args_desc(self, main_args: list[str]):
