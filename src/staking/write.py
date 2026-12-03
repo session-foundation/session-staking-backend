@@ -503,16 +503,18 @@ class DBWriterStaking:
                         address,
                         block,
                         lifetime_rewards,
-                        timestamp
+                        timestamp,
+                        token
                     )
-                    VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING;
+                    VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING;
                     """,
                     (
                         (
                             info.address,
                             block,
                             amount_to_db(info.lifetime_rewards),
-                            timestamp
+                            timestamp,
+                            info.token,
                         )
                         for info in rewards_info
                     ),

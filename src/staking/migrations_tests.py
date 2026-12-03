@@ -37,6 +37,7 @@ def make_v0(path):
             "INSERT INTO contribution_contracts_contributions VALUES ('0xbb', ?, NULL, '0xcc', NULL)", (BIG,)
         )
         conn.execute("INSERT INTO vesting_contracts VALUES ('0xdd', '0xee', 123, '0xee', '0xff', 2, 1, 0)")
+        conn.execute("INSERT INTO daily_rewards_info VALUES ('0xaa', 7, ?, 1.5)", (BIG,))
 
 
 def test_migrated_database_matches_a_new_one(tmp_path):
@@ -74,6 +75,7 @@ def test_migration_keeps_every_amount_exactly(tmp_path, monkeypatch):
             ("0xbb", str(BIG), None, "0xcc", None)
         ]
         assert conn.execute("SELECT initial_amount FROM vesting_contracts").fetchall() == [("123",)]
+        assert conn.execute("SELECT * FROM daily_rewards_info").fetchall() == [("0xaa", 7, str(BIG), 1.5, sesh)]
         assert conn.execute("PRAGMA user_version").fetchone()[0] == len(MIGRATIONS)
 
 
@@ -116,6 +118,23 @@ def test_events_with_amounts_past_sqlite_integers_are_stored(tmp_path):
 
     with sqlite3.connect(db) as conn:
         assert conn.execute("SELECT main_arg FROM arbitrum_events").fetchall() == [(str(fold),), (str(fold),)]
+
+
+def test_daily_rewards_are_kept_per_token(tmp_path):
+    db = str(tmp_path / "new.db")
+    init_or_migrate_db(db, SCHEMA, MIGRATIONS)
+    writer = DBWriterStaking(db_path=db, log_level="ERROR")
+    reader = DBReaderStaking(db_path=db, log_level="ERROR")
+    fold = 32_000 * 10**18
+    rewards = [RewardsInfo("0xaa", 5, 0, 0, 5, 0, 0, 0, token="0xse"), RewardsInfo("0xaa", fold, 0, 0, fold, 0, 0, 0, token="0xfo")]
+
+    writer.update_daily_rolling_rewards(rewards, block=10, timestamp=1_000_000)
+
+    by_token = reader.get_daily_rewards_info_for_address("0xaa")
+    assert {token: [(n.block, n.lifetime_rewards) for n in nodes] for token, nodes in by_token.items()} == {
+        "0xse": [(10, 5)],
+        "0xfo": [(10, fold)],
+    }
 
 
 def test_nodes_stored_before_the_upgrade_are_sesh_stakes(tmp_path, monkeypatch):

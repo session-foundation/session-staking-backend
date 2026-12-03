@@ -329,11 +329,7 @@ class App:
 
         rewards_info = self.get_rewards_info()
         self.db_writer.write_rewards_info_to_db(rewards_info)
-        now = time.time()
-        sesh = eth_format(config.backend.addr_token)
-        self.db_writer.update_daily_rolling_rewards(
-            [info for info in rewards_info if info.token == sesh], current_height, now
-        )
+        self.db_writer.update_daily_rolling_rewards(rewards_info, current_height, time.time())
 
         self.log.info("Scheduled task finish")
 

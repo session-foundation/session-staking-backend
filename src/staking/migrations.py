@@ -111,9 +111,33 @@ def _rewards_per_token(conn: sqlite3.Connection):
     conn.execute("ALTER TABLE rewards_info_new RENAME TO rewards_info")
 
 
+def _daily_rewards_per_token(conn: sqlite3.Connection):
+    conn.execute("""
+        CREATE TABLE daily_rewards_info_new (
+            address BLOB NOT NULL,
+            block INTEGER NOT NULL,
+            lifetime_rewards TEXT NOT NULL,
+            timestamp FLOAT NOT NULL,
+            token TEXT NOT NULL,
+
+            PRIMARY KEY (address, token, block)
+        )
+    """)
+    # Until this version only SESH's lifetime rewards were recorded.
+    conn.execute(
+        "INSERT INTO daily_rewards_info_new SELECT address, block, lifetime_rewards, timestamp, ? FROM daily_rewards_info",
+        (eth_format(config.backend.addr_token),),
+    )
+    conn.execute("DROP TABLE daily_rewards_info")
+    conn.execute("ALTER TABLE daily_rewards_info_new RENAME TO daily_rewards_info")
+    conn.execute("CREATE INDEX daily_rewards_info_timestamp_asc ON daily_rewards_info(timestamp ASC)")
+    conn.execute("CREATE INDEX daily_rewards_info_timestamp_desc ON daily_rewards_info(timestamp DESC)")
+
+
 # Append only: a migration's position is its version number.
 MIGRATIONS = [
     _amounts_as_text,
     _staking_tokens,
     _rewards_per_token,
+    _daily_rewards_per_token,
 ]

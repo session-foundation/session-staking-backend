@@ -614,7 +614,12 @@ def create_app(config: StakingAppConfig) -> App:
 
     @app.route("/daily-rewards/<eth_wallet:eth_wal>")
     def get_daily_rewards(eth_wal: str):
-        return json_res({"rewards": get_daily_rewards_info_cached(eth_wal)})
+        by_token = get_daily_rewards_info_cached(eth_wal)
+        # `rewards` stays SESH's, as before per-token rewards.
+        return json_res({
+            "rewards": by_token.get(eth_format(backend_config.backend.addr_token), []),
+            "rewards_by_token": by_token,
+        })
 
 
     """

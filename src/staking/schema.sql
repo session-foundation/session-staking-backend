@@ -171,8 +171,9 @@ CREATE TABLE daily_rewards_info (
     block INTEGER NOT NULL,
     lifetime_rewards TEXT NOT NULL,
     timestamp FLOAT NOT NULL,
+    token TEXT NOT NULL,
 
-    PRIMARY KEY (address, block)
+    PRIMARY KEY (address, token, block)
 );
 
 CREATE INDEX daily_rewards_info_timestamp_asc ON daily_rewards_info(timestamp ASC);

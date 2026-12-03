@@ -272,12 +272,19 @@ class DBReaderStaking:
                 self.log.perf.end("get_rewards_info_for_address")
                 return info
 
-    def get_daily_rewards_info_for_address(self, address: str, from_block: int = 0):
+    def get_daily_rewards_info_for_address(self, address: str, from_block: int = 0) -> dict[str, list[DailyRewardInfoNode]]:
+        """The address's daily lifetime rewards snapshots, by token."""
         with closing(sql_connect_in_read_mode(self.db_path)) as connection:
             with closing(connection.cursor()) as cursor:
-                cursor.execute("SELECT block, lifetime_rewards, timestamp FROM daily_rewards_info WHERE address = ? AND block >= ?", (address, from_block))
-                info = [DailyRewardInfoNode(*node) for node in cursor.fetchall()]
-                return info
+                cursor.execute(
+                    "SELECT token, block, lifetime_rewards, timestamp FROM daily_rewards_info"
+                    " WHERE address = ? AND block >= ? ORDER BY token, block",
+                    (address, from_block),
+                )
+                by_token: dict[str, list[DailyRewardInfoNode]] = {}
+                for token, *node in cursor.fetchall():
+                    by_token.setdefault(token, []).append(DailyRewardInfoNode(*node))
+                return by_token
 
     def get_smart_contract_names(self) -> list[str]:
         self.log.perf.start("get_smart_contract_names")
