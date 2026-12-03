@@ -5,7 +5,7 @@ import time
 
 import eth_utils
 
-from ..config_validate import validate_log_config, validate_contract_addresses, validate_oxen_rpc
+from ..config_validate import validate_log_config, validate_contract_addresses, validate_tokens, validate_oxen_rpc
 from ..staking.arbitrum import (
     get_new_contribution_contracts,
     update_contribution_contract_details, populate_events_with_main_arg,
@@ -13,7 +13,7 @@ from ..staking.arbitrum import (
 from .. import config
 from ..staking.dataclasses import RewardsInfo, DBNodeExit
 from ..db.migrate import init_or_migrate_db
-from ..db.util import assert_all_dict_values_are_within_sqlite_integer_range
+from ..db.util import amount_from_db, assert_all_dict_values_are_within_sqlite_integer_range
 from ..staking.migrations import MIGRATIONS
 from ..staking.read import DBReaderStaking
 from ..staking.write import DBWriterStaking
@@ -21,7 +21,7 @@ from ..log import Log
 from ..oxen.rpc import ServiceNode, OxenRPC, NetworkInfo
 from ..util import format_seconds
 from ..log.time_keeper import TimeKeeper
-from ..util.parse import parse_bls_pubkey, eth_format
+from ..util.parse import parse_bls_pubkey, eth_format, parse_amount
 from ..web3client.abi_manager import ABIManager
 from ..web3client.client import Web3Client
 from ..web3client.contracts.reward_rate_pool import RewardRatePoolInterface
@@ -31,8 +31,20 @@ from ..web3client.contracts.service_node_contribution import (
 from ..web3client.contracts.service_node_contribution_factory import (
     ServiceNodeContributionFactory,
 )
-from ..web3client.contracts.service_node_rewards import ServiceNodeRewardsInterface
+from ..web3client.contracts.service_node_rewards import ServiceNodeRewardsInterface, StakingRequirements
 from ..web3client.contracts.token import TokenInterface
+
+
+def sesh_rewards_entry(balance: dict, sesh_token: str) -> dict | None:
+    """The SESH figures of a get_accrued_rewards balance, or None when it holds no SESH.
+
+    oxend 12 nests them per token under `amounts` and names the claimable amount `claimable`;
+    earlier versions report SESH only, at the top level, with the claimable amount as `amount`.
+    """
+    amounts = balance.get("amounts")
+    if amounts is None:
+        return {**balance, "claimable": balance.get("amount")}
+    return next((v for token, v in amounts.items() if token.lower() == sesh_token.lower()), None)
 
 
 class App:
@@ -45,6 +57,7 @@ class App:
 
         validate_log_config(config.backend)
         validate_contract_addresses(config.backend)
+        validate_tokens(config.backend)
 
         self.arbitrum_updates_disabled = config.backend.ws_enabled
         if self.arbitrum_updates_disabled:
@@ -288,14 +301,31 @@ class App:
             network: NetworkInfo,
     ):
         self.log.info("Update service node list task start")
-        parsed_nodes, contributor_stake_map, current_height, node_count, total_staked, active_node_count = self.fetch_service_node_list()
+        parsed_nodes, contributor_stake_map, current_height, node_count, staked_by_token, active_node_count = self.fetch_service_node_list()
 
         self.db_writer.write_nodes_to_staging_db(
             current_height, parsed_nodes, contributor_stake_map
         )
 
-        self.db_writer.write_network_info_to_db(network=network, node_count=node_count, total_staked=total_staked,
-                                                active_node_count=active_node_count)
+        requirements = self.apply_contract_requirements(network)
+        if requirements is not None:
+            new_token = requirements.new_token
+            new_token_total_staked = staked_by_token.get(eth_format(new_token), 0) if new_token else None
+            write_network_info = True
+        else:
+            # oxend 12 reports no requirements (0), and /info and /token serve this row: keep the last
+            # ones read, and write nothing until a read has worked once.
+            previous = self.apply_previous_requirements(network)
+            new_token_total_staked = amount_from_db(previous.new_token_total_staked) if previous else None
+            write_network_info = previous is not None
+        if write_network_info:
+            self.db_writer.write_network_info_to_db(
+                network=network,
+                node_count=node_count,
+                total_staked=staked_by_token.get(eth_format(config.backend.addr_token), 0),
+                active_node_count=active_node_count,
+                new_token_total_staked=new_token_total_staked,
+            )
 
         rewards_info = self.get_rewards_info()
         self.db_writer.write_rewards_info_to_db(rewards_info)
@@ -304,13 +334,44 @@ class App:
 
         self.log.info("Scheduled task finish")
 
+    def apply_contract_requirements(self, network: NetworkInfo) -> StakingRequirements | None:
+        """
+        Sets the requirements from the rewards contract, which oxend 12 no longer reports. Returns them, or None
+        when the read failed and `network` still has oxend's.
+        """
+        try:
+            requirements = self.service_node_rewards.staking_requirements()
+        except Exception as e:
+            self.log.error("Error reading the staking requirements from the rewards contract")
+            self.log.exception(e)
+            return None
+        network.staking_requirement = requirements.staking_requirement
+        network.max_stakers = requirements.max_contributors
+        # The contribution contract's minimumOperatorContribution: a quarter of the requirement, rounded up.
+        network.min_operator_contribution = (requirements.staking_requirement - 1) // 4 + 1
+        network.new_token_staking_requirement = requirements.new_token_staking_requirement
+        return requirements
+
+    def apply_previous_requirements(self, network: NetworkInfo):
+        """Sets the requirements last stored, after a failed contract read. Returns that row, or None if there is none."""
+        previous = self.db_reader.get_network_info_if_any()
+        if previous is None:
+            self.log.warning("No staking requirements stored yet: the network info is written once a contract read works")
+            return None
+        self.log.warning("Keeping the last staking requirements stored")
+        network.staking_requirement = amount_from_db(previous.staking_requirement)
+        network.max_stakers = previous.max_stakers
+        network.min_operator_contribution = amount_from_db(previous.min_operator_contribution)
+        network.new_token_staking_requirement = amount_from_db(previous.new_token_staking_requirement)
+        return previous
+
     def fetch_service_node_list(self):
         self.log.perf.start("fetch_service_node_list")
         current_height = None
         parsed_nodes = []
         contributions = []
         active_node_count = 0
-        total_staked = 0
+        staked_by_token: dict[str, int] = {}
 
         try:
             res = self.rpc.get_service_nodes().get()
@@ -325,7 +386,7 @@ class App:
 
             if len(new_seed_events)== 0 and len(new_sn_events) == 0:
                 self.log.warning("No new service node events found, waiting for new events")
-                return parsed_nodes, contributions, current_height, len(parsed_nodes), total_staked, active_node_count
+                return parsed_nodes, contributions, current_height, len(parsed_nodes), staked_by_token, active_node_count
 
             for event in new_seed_events:
                 self.contract_id_map[parse_bls_pubkey(event.args["blsPubkey"])] = event.args["serviceNodeID"]
@@ -382,8 +443,12 @@ class App:
                         else None
                     )
 
-                    node_staked = node.get("total_contributed", 0)
-                    total_staked += node_staked
+                    node["staking_requirement"] = parse_amount(node.get("staking_requirement"))
+                    node["total_contributed"] = parse_amount(node.get("total_contributed", 0))
+                    # oxend before 12 has no staking_token: every node it reports is a SESH stake.
+                    node["staking_token"] = eth_format(node.get("staking_token") or config.backend.addr_token)
+                    token = node["staking_token"]
+                    staked_by_token[token] = staked_by_token.get(token, 0) + node["total_contributed"]
 
                     assert_all_dict_values_are_within_sqlite_integer_range(
                         node, exclude=("staking_requirement", "total_contributed")
@@ -392,7 +457,7 @@ class App:
                     for contributor in node.get("contributors", []):
                         contributor_address = None
                         try:
-                            amount = contributor.get("amount")
+                            amount = parse_amount(contributor.get("amount"))
                             assert amount is not None
 
                             contributor_address = contributor.get("address")
@@ -424,7 +489,7 @@ class App:
             self.log.exception(e)
         finally:
             self.log.perf.end("update_service_node_list")
-            return parsed_nodes, contributions, current_height, len(parsed_nodes), total_staked, active_node_count
+            return parsed_nodes, contributions, current_height, len(parsed_nodes), staked_by_token, active_node_count
 
     def update_exit_list(self):
         self.log.perf.start("update_exit_list")
@@ -484,23 +549,19 @@ class App:
 
                 address = eth_format(address)
 
-                amount = balance.get("amount")
-                lifetime_liquidated_stakes = balance.get("lifetime_liquidated_stakes")
-                lifetime_locked_stakes = balance.get("lifetime_locked_stakes")
-                lifetime_rewards = balance.get("lifetime_rewards")
-                lifetime_unlocked_stakes = balance.get("lifetime_unlocked_stakes")
-                locked_stakes = balance.get("locked_stakes")
-                timelocked_stakes = balance.get("timelocked_stakes")
+                entry = sesh_rewards_entry(balance, config.backend.addr_token)
+                if entry is None:
+                    continue
 
                 rewards_info.append(RewardsInfo(
                     address=address,
-                    amount=amount,
-                    lifetime_liquidated_stakes=lifetime_liquidated_stakes,
-                    lifetime_locked_stakes=lifetime_locked_stakes,
-                    lifetime_rewards=lifetime_rewards,
-                    lifetime_unlocked_stakes=lifetime_unlocked_stakes,
-                    locked_stakes=locked_stakes,
-                    timelocked_stakes=timelocked_stakes,
+                    amount=parse_amount(entry.get("claimable")),
+                    lifetime_liquidated_stakes=parse_amount(entry.get("lifetime_liquidated_stakes")),
+                    lifetime_locked_stakes=parse_amount(entry.get("lifetime_locked_stakes")),
+                    lifetime_rewards=parse_amount(entry.get("lifetime_rewards")),
+                    lifetime_unlocked_stakes=parse_amount(entry.get("lifetime_unlocked_stakes")),
+                    locked_stakes=parse_amount(entry.get("locked_stakes")),
+                    timelocked_stakes=parse_amount(entry.get("timelocked_stakes")),
                 ))
 
         except Exception as e:

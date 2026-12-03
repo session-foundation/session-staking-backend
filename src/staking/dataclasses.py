@@ -46,6 +46,7 @@ class DBNode:
     swarm: str
     swarm_id: str
     total_contributed: int
+    staking_token: str
 
     # Not in staging db, optional in main db
     deregistration_height: int | None
@@ -127,9 +128,18 @@ class DBNetworkInfo:
     staking_requirement: int
     total_staked: int
     version: str
+    new_token_staking_requirement: int | None
+    new_token_total_staked: int | None
 
     def __post_init__(self):
-        _amounts_from_db(self, "min_operator_contribution", "staking_requirement", "total_staked")
+        _amounts_from_db(
+            self,
+            "min_operator_contribution",
+            "staking_requirement",
+            "total_staked",
+            "new_token_staking_requirement",
+            "new_token_total_staked",
+        )
         if self.immutable_block_height is None:
             self.immutable_block_height = 0
         # We don't need the id field when its a dict

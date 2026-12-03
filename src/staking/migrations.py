@@ -1,6 +1,9 @@
 import re
 import sqlite3
 
+from .. import config
+from ..util.parse import eth_format
+
 # Token amounts, stored as decimal TEXT: an 18-decimal token overflows SQLite's 64-bit INTEGER at
 # about 9.2 tokens.
 AMOUNT_COLUMNS = {
@@ -73,7 +76,17 @@ def _amounts_as_text(conn: sqlite3.Connection):
             conn.execute(sql)
 
 
+def _staking_tokens(conn: sqlite3.Connection):
+    for table in ("service_nodes_staging", "service_nodes_main"):
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN staking_token TEXT")
+        # Every node stored until this version is a SESH stake.
+        conn.execute(f"UPDATE {table} SET staking_token = ?", (eth_format(config.backend.addr_token),))
+    conn.execute("ALTER TABLE network_info ADD COLUMN new_token_staking_requirement TEXT")
+    conn.execute("ALTER TABLE network_info ADD COLUMN new_token_total_staked TEXT")
+
+
 # Append only: a migration's position is its version number.
 MIGRATIONS = [
     _amounts_as_text,
+    _staking_tokens,
 ]

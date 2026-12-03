@@ -7,7 +7,7 @@ from ..oxen.omq import FutureJSON, omq_connection, RPCUsageTracker
 
 class ServiceNodeContributor(TypedDict):
     address: str
-    amount: int
+    amount: int | str
     beneficiary: str
     locked_contributions: list[int]
 
@@ -41,14 +41,15 @@ class ServiceNode(TypedDict):
     requested_unlock_height: int
     service_node_pubkey: str
     service_node_version: list[int]
-    staking_requirement: int
+    staking_requirement: int | str
+    staking_token: str
     state_height: int
     storage_lmq_port: int
     storage_port: int
     storage_server_version: list[int]
     swarm: str
     swarm_id: int
-    total_contributed: int
+    total_contributed: int | str
 
 
 @dataclass
@@ -64,6 +65,7 @@ class NetworkInfo:
     pulse_target_timestamp: int
     staking_requirement: int
     version: str
+    new_token_staking_requirement: int | None = None
 
 
 class OxenRPC:

@@ -37,6 +37,7 @@ CREATE TABLE service_nodes_staging (
     swarm TEXT NOT NULL,
     swarm_id TEXT NOT NULL, -- too large to be an int
     total_contributed TEXT NOT NULL,
+    staking_token TEXT,
 
     PRIMARY KEY(contract_id, fetched_block_height)
 );
@@ -102,6 +103,7 @@ CREATE TABLE service_nodes_main (
     deregistration_height INTEGER,
     exit_type TEXT,
     liquidation_height INTEGER,
+    staking_token TEXT,
 
     PRIMARY KEY(contract_id)
 );
@@ -141,7 +143,9 @@ CREATE TABLE network_info (
     pulse_target_timestamp INTEGER NOT NULL,
     staking_requirement TEXT NOT NULL,
     total_staked TEXT NOT NULL,
-    version TEXT NOT NULL
+    version TEXT NOT NULL,
+    new_token_staking_requirement TEXT,
+    new_token_total_staked TEXT
 );
 
 CREATE INDEX network_info_block_height_idx ON network_info(block_height DESC);

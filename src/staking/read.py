@@ -53,6 +53,14 @@ class DBReaderStaking:
                 self.log.perf.end("get_network_info")
                 return network_info
 
+    def get_network_info_if_any(self) -> DBNetworkInfo | None:
+        """The stored network info, or None before the fetcher has written any."""
+        with closing(sql_connect_in_read_mode(self.db_path)) as connection:
+            with closing(connection.cursor()) as cursor:
+                cursor.execute("SELECT * FROM network_info LIMIT 1")
+                row = cursor.fetchone()
+                return None if row is None else DBNetworkInfo(*row)
+
     def get_last_fetched_arbitrum_event_block_height(self) -> int:
         self.log.perf.start("get_last_fetched_arbitrum_event_block_height")
         with closing(sql_connect_in_read_mode(self.db_path)) as connection:
@@ -154,11 +162,12 @@ class DBReaderStaking:
             with closing(connection.cursor()) as cursor:
                 parsed_nodes = {}
 
-                # TODO: investigate using a join or something less messy than two select * queries
+                # The two tables' columns differ in order, so nodes are built from column names.
+                cursor.row_factory = sqlite3.Row
                 cursor.execute("""SELECT * FROM service_nodes_main""")
 
                 for node in cursor.fetchall():
-                    node_dict = DBNode(*node, contributors=[], events=[])
+                    node_dict = DBNode(**node, contributors=[], events=[])
                     parsed_nodes[node_dict.contract_id] = node_dict
 
                 # We want to sort by fetched_block_height in ascending order so later updates overwrite earlier ones
@@ -167,7 +176,7 @@ class DBReaderStaking:
                 )
 
                 for node in cursor.fetchall():
-                    node_dict = DBNode(*node, exit_type=None, deregistration_height=None, liquidation_height=None, contributors=[], events=[])
+                    node_dict = DBNode(**node, exit_type=None, deregistration_height=None, liquidation_height=None, contributors=[], events=[])
                     existing_node = parsed_nodes.get(node_dict.contract_id)
                     if existing_node is not None:
                         existing_node.exit_type = node_dict.exit_type
@@ -176,6 +185,7 @@ class DBReaderStaking:
                     parsed_nodes[node_dict.contract_id] = node_dict
 
 
+                cursor.row_factory = None
                 cursor.execute("""SELECT * from service_nodes_contributions_main""")
 
                 db_contributions_main = [DBContributionMain(*contribution) for contribution in cursor.fetchall()]

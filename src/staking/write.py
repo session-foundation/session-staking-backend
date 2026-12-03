@@ -69,9 +69,10 @@ class DBWriterStaking:
                         storage_server_version,
                         swarm,
                         swarm_id,
-                        total_contributed
+                        total_contributed,
+                        staking_token
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         (
@@ -107,6 +108,7 @@ class DBWriterStaking:
                             node.get("swarm"),
                             node.get("swarm_id"),
                             amount_to_db(node.get("total_contributed")),
+                            node.get("staking_token"),
                         )
                         for node in parsed_nodes
                     ),
@@ -220,9 +222,10 @@ class DBWriterStaking:
                         storage_server_version,
                         swarm,
                         swarm_id,
-                        total_contributed
+                        total_contributed,
+                        staking_token
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     nodes,
                 )
@@ -360,6 +363,7 @@ class DBWriterStaking:
             node_count: int,
             total_staked: int,
             active_node_count: int,
+            new_token_total_staked: int | None = None,
     ):
         self.log.perf.start("write_network_info_to_db")
         with closing(sql_connect_in_write_mode(self.db_path)) as connection:
@@ -382,9 +386,11 @@ class DBWriterStaking:
                         pulse_target_timestamp,
                         staking_requirement,
                         total_staked,
-                        version
+                        version,
+                        new_token_staking_requirement,
+                        new_token_total_staked
                         )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         1,
@@ -403,6 +409,8 @@ class DBWriterStaking:
                         amount_to_db(network.staking_requirement),
                         amount_to_db(total_staked),
                         network.version,
+                        amount_to_db(network.new_token_staking_requirement),
+                        amount_to_db(new_token_total_staked),
                     ),
                 )
                 connection.commit()

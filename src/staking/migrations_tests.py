@@ -1,6 +1,7 @@
 import pathlib
 import sqlite3
 
+from .. import config
 from ..db.migrate import init_or_migrate_db
 from .dataclasses import RewardsInfo
 from .migrations import AMOUNT_COLUMNS, MIGRATIONS
@@ -96,3 +97,21 @@ def test_amounts_beyond_sqlite_integers_round_trip(tmp_path):
     assert reader.get_rewards_info_for_address("0xaa") == RewardsInfo(
         "0xaa", fold, 1, fold + 1, fold + 2, 3, 4, 5, fold + 3, 6
     )
+
+
+def test_nodes_stored_before_the_upgrade_are_sesh_stakes(tmp_path, monkeypatch):
+    sesh = "0x42C2E650D8DBc8B04756417be2445EaD4185EDE5"
+    monkeypatch.setattr(config.backend, "addr_token", sesh.lower())
+    db = str(tmp_path / "old.db")
+    make_v0(db)
+    tables = ("service_nodes_staging", "service_nodes_main")
+    with sqlite3.connect(db) as conn:
+        for table in tables:
+            columns = list(conn.execute(f"PRAGMA table_info({table})"))
+            conn.execute(f"INSERT INTO {table} VALUES ({', '.join('?' * len(columns))})", [0] * len(columns))
+
+    init_or_migrate_db(db, SCHEMA, MIGRATIONS)
+
+    with sqlite3.connect(db) as conn:
+        for table in tables:
+            assert conn.execute(f"SELECT staking_token FROM {table}").fetchall() == [(sesh,)], table
