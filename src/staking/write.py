@@ -4,7 +4,7 @@ from contextlib import closing
 
 from web3 import Web3
 
-from ..db.util import sql_connect_in_write_mode
+from ..db.util import amount_to_db, sql_connect_in_write_mode
 from ..log import Log
 from ..staking.arbitrum import ContributionContractDetails
 from ..staking.dataclasses import RewardsInfo, DBNodeExit, VestingContract
@@ -99,14 +99,14 @@ class DBWriterStaking:
                             node.get("requested_unlock_height"),
                             node.get("service_node_pubkey"),
                             node.get("service_node_version"),
-                            node.get("staking_requirement"),
+                            amount_to_db(node.get("staking_requirement")),
                             node.get("state_height"),
                             node.get("storage_lmq_port"),
                             node.get("storage_port"),
                             node.get("storage_server_version"),
                             node.get("swarm"),
                             node.get("swarm_id"),
-                            node.get("total_contributed"),
+                            amount_to_db(node.get("total_contributed")),
                         )
                         for node in parsed_nodes
                     ),
@@ -135,7 +135,7 @@ class DBWriterStaking:
                     (
                         (
                             contribution["address"],
-                            contribution["amount"],
+                            amount_to_db(contribution["amount"]),
                             contribution["beneficiary"],
                             contribution["contract_id"],
                             height,
@@ -396,12 +396,12 @@ class DBWriterStaking:
                         network.immutable_block_hash,
                         network.immutable_block_height,
                         network.max_stakers,
-                        network.min_operator_contribution,
+                        amount_to_db(network.min_operator_contribution),
                         node_count,
                         network.nettype,
                         network.pulse_target_timestamp,
-                        network.staking_requirement,
-                        total_staked,
+                        amount_to_db(network.staking_requirement),
+                        amount_to_db(total_staked),
                         network.version,
                     ),
                 )
@@ -441,13 +441,13 @@ class DBWriterStaking:
                     (
                         (
                             info.address,
-                            info.amount,
-                            info.lifetime_liquidated_stakes,
-                            info.lifetime_locked_stakes,
-                            info.lifetime_rewards,
-                            info.lifetime_unlocked_stakes,
-                            info.locked_stakes,
-                            info.timelocked_stakes
+                            amount_to_db(info.amount),
+                            amount_to_db(info.lifetime_liquidated_stakes),
+                            amount_to_db(info.lifetime_locked_stakes),
+                            amount_to_db(info.lifetime_rewards),
+                            amount_to_db(info.lifetime_unlocked_stakes),
+                            amount_to_db(info.locked_stakes),
+                            amount_to_db(info.timelocked_stakes)
                         )
                         for info in rewards_info
                     ),
@@ -494,7 +494,7 @@ class DBWriterStaking:
                         (
                             info.address,
                             block,
-                            info.lifetime_rewards,
+                            amount_to_db(info.lifetime_rewards),
                             timestamp
                         )
                         for info in rewards_info
@@ -522,7 +522,7 @@ class DBWriterStaking:
                     """
                     UPDATE rewards_info SET claimed_stakes = ?, claimed_rewards = ? WHERE address = ?
                     """,
-                    (claimed_stakes, claimed_rewards, address),
+                    (amount_to_db(claimed_stakes), amount_to_db(claimed_rewards), address),
                 )
                 updated_rows = cursor.rowcount
                 self.log.perf.end("write_update_rewards_claim_amounts -> update rewards claim amounts")
@@ -760,10 +760,10 @@ class DBWriterStaking:
                 """,
                     (
                         contributor.address,
-                        contributor.amount,
+                        amount_to_db(contributor.amount),
                         contributor.beneficiary,
                         contract_address,
-                        contributor.reserved
+                        amount_to_db(contributor.reserved)
                     ),
                 )
 
@@ -889,10 +889,10 @@ class DBWriterStaking:
                     (
                         (
                             contribution["address"],
-                            contribution["amount"],
+                            amount_to_db(contribution["amount"]),
                             contribution["beneficiary_address"],
                             contribution["contract_address"],
-                            contribution["reserved"],
+                            amount_to_db(contribution["reserved"]),
                         )
                         for contribution in contributions_list
                     ),
@@ -1001,7 +1001,7 @@ class DBWriterStaking:
 
                 cursor.execute(
                     "INSERT OR REPLACE INTO arbitrum_info (block, balance_service_node_rewards, balance_reward_rate_pool) VALUES (?, ?, ?)",
-                    (current_block, service_node_rewards_balance, reward_rate_pool_balance))
+                    (current_block, amount_to_db(service_node_rewards_balance), amount_to_db(reward_rate_pool_balance)))
 
                 inserted_info_rows = cursor.rowcount
 
@@ -1043,7 +1043,7 @@ class DBWriterStaking:
                         (
                             contract.address,
                             contract.beneficiary,
-                            contract.initial_amount,
+                            amount_to_db(contract.initial_amount),
                             contract.initial_beneficiary,
                             contract.revoker,
                             contract.time_end,

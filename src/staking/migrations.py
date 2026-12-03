@@ -1,0 +1,79 @@
+import re
+import sqlite3
+
+# Token amounts, stored as decimal TEXT: an 18-decimal token overflows SQLite's 64-bit INTEGER at
+# about 9.2 tokens.
+AMOUNT_COLUMNS = {
+    "service_nodes_staging": ["staking_requirement", "total_contributed"],
+    "service_nodes_contributions_staging": ["amount"],
+    "service_nodes_main": ["staking_requirement", "total_contributed"],
+    "service_nodes_contributions_main": ["amount"],
+    "network_info": ["min_operator_contribution", "staking_requirement", "total_staked"],
+    "rewards_info": [
+        "amount",
+        "lifetime_liquidated_stakes",
+        "lifetime_locked_stakes",
+        "lifetime_rewards",
+        "lifetime_unlocked_stakes",
+        "locked_stakes",
+        "timelocked_stakes",
+        "claimed_stakes",
+        "claimed_rewards",
+    ],
+    "daily_rewards_info": ["lifetime_rewards"],
+    "arbitrum_info": ["balance_reward_rate_pool", "balance_service_node_rewards"],
+    "contribution_contracts_contributions": ["amount", "reserved"],
+    "vesting_contracts": ["initial_amount"],
+}
+
+
+def _amounts_as_text(conn: sqlite3.Connection):
+    # SQLite can't change a column's type in place: each table is rebuilt from its own CREATE
+    # statement with only the amount columns changed, then its indexes are recreated.
+    for table, amount_columns in AMOUNT_COLUMNS.items():
+        columns = {row[1]: row[2] for row in conn.execute(f"PRAGMA table_info({table})")}
+        pending = [c for c in amount_columns if columns[c].upper() != "TEXT"]
+        if not pending:
+            continue
+
+        for column in pending:
+            (bad,) = conn.execute(
+                f"SELECT COUNT(*) FROM {table} WHERE typeof({column}) NOT IN ('integer', 'null')"
+            ).fetchone()
+            assert bad == 0, f"{table}.{column} holds {bad} non-integer values"
+
+        (create_sql,) = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)
+        ).fetchone()
+        index_sqls = [
+            sql
+            for (sql,) in conn.execute(
+                "SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL",
+                (table,),
+            )
+        ]
+
+        new_sql, count = re.subn(
+            rf"^CREATE TABLE \"?{table}\"?(?=\s*\()", f"CREATE TABLE {table}_new", create_sql
+        )
+        assert count == 1, f"Unexpected CREATE statement for {table}"
+        for column in pending:
+            new_sql, count = re.subn(
+                rf"^(\s*{column}\s+)INTEGER\b", r"\1TEXT", new_sql, flags=re.MULTILINE
+            )
+            assert count == 1, f"Column {table}.{column} not found in its CREATE statement"
+
+        names = list(columns)
+        select = ", ".join(f"CAST({c} AS TEXT)" if c in pending else c for c in names)
+        conn.execute(new_sql)
+        conn.execute(f"INSERT INTO {table}_new ({', '.join(names)}) SELECT {select} FROM {table}")
+        conn.execute(f"DROP TABLE {table}")
+        conn.execute(f"ALTER TABLE {table}_new RENAME TO {table}")
+        for sql in index_sqls:
+            conn.execute(sql)
+
+
+# Append only: a migration's position is its version number.
+MIGRATIONS = [
+    _amounts_as_text,
+]

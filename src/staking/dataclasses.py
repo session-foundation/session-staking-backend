@@ -2,8 +2,14 @@ import json
 from dataclasses import dataclass
 from typing import Optional
 
+from ..db.util import amount_from_db
 from ..util.parse import eth_format
 from ..web3client.event_scanner import ProcessedEvent
+
+
+def _amounts_from_db(obj, *fields: str):
+    for field in fields:
+        setattr(obj, field, amount_from_db(getattr(obj, field)))
 
 
 @dataclass
@@ -51,6 +57,7 @@ class DBNode:
     events: list[ProcessedEvent] | None
 
     def __post_init__(self):
+        _amounts_from_db(self, "staking_requirement", "total_contributed")
         self.lokinet_version = json.loads(self.lokinet_version) if self.lokinet_version else None
         self.service_node_version = (
             json.loads(self.service_node_version) if self.service_node_version else None
@@ -78,6 +85,7 @@ class DBContributionMain:
     fetched_block_height: int
 
     def __post_init__(self):
+        _amounts_from_db(self, "amount")
         # We don't need the contract_id or fetched_block_height fields when its a dict
         self.__dataclass_fields__ = {
             k: v
@@ -96,6 +104,9 @@ class VestingContract:
     time_end: int
     time_start: int
     transferable_beneficiary: bool
+
+    def __post_init__(self):
+        _amounts_from_db(self, "initial_amount")
 
 
 @dataclass
@@ -118,6 +129,7 @@ class DBNetworkInfo:
     version: str
 
     def __post_init__(self):
+        _amounts_from_db(self, "min_operator_contribution", "staking_requirement", "total_staked")
         if self.immutable_block_height is None:
             self.immutable_block_height = 0
         # We don't need the id field when its a dict
@@ -149,6 +161,7 @@ class DBContributionContractContribution:
     reserved: int
 
     def __post_init__(self):
+        _amounts_from_db(self, "amount", "reserved")
         # We don't need the contract_address field when its a dict
         self.__dataclass_fields__ = {
             k: v for k, v in self.__dataclass_fields__.items() if k != "contract_address"
@@ -171,6 +184,9 @@ class ArbitrumInfo:
     timestamp: float
     balance_reward_rate_pool: int
     balance_service_node_rewards: int
+
+    def __post_init__(self):
+        _amounts_from_db(self, "balance_reward_rate_pool", "balance_service_node_rewards")
 
 @dataclass
 class RewardsInfo:
@@ -199,11 +215,28 @@ class RewardsInfo:
     # staked into.
     claimed_rewards: int = 0
 
+    def __post_init__(self):
+        _amounts_from_db(
+            self,
+            "amount",
+            "lifetime_liquidated_stakes",
+            "lifetime_locked_stakes",
+            "lifetime_rewards",
+            "lifetime_unlocked_stakes",
+            "locked_stakes",
+            "timelocked_stakes",
+            "claimed_stakes",
+            "claimed_rewards",
+        )
+
 @dataclass
 class DailyRewardInfoNode:
     block: int
     lifetime_rewards: int
     timestamp: int
+
+    def __post_init__(self):
+        _amounts_from_db(self, "lifetime_rewards")
 
 @dataclass
 class Registration:

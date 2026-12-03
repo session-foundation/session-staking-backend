@@ -12,11 +12,9 @@ from ..staking.arbitrum import (
 )
 from .. import config
 from ..staking.dataclasses import RewardsInfo, DBNodeExit
-from ..db.util import (
-    assert_all_dict_values_are_within_sqlite_integer_range,
-    is_db_initialized,
-    init_db,
-)
+from ..db.migrate import init_or_migrate_db
+from ..db.util import assert_all_dict_values_are_within_sqlite_integer_range
+from ..staking.migrations import MIGRATIONS
 from ..staking.read import DBReaderStaking
 from ..staking.write import DBWriterStaking
 from ..log import Log
@@ -71,13 +69,7 @@ class App:
             else config.backend.log_level
         )
 
-        if not is_db_initialized(config.backend.sqlite_db):
-            self.log.info(
-                "Initializing database {} with schema {}".format(
-                    config.backend.sqlite_db, config.backend.sqlite_schema
-                )
-            )
-            init_db(config.backend.sqlite_db, config.backend.sqlite_schema)
+        init_or_migrate_db(config.backend.sqlite_db, config.backend.sqlite_schema, MIGRATIONS)
 
         self.db_reader = DBReaderStaking(
             db_path=config.backend.sqlite_db,
@@ -399,7 +391,9 @@ class App:
                     node_staked = node.get("total_contributed", 0)
                     total_staked += node_staked
 
-                    assert_all_dict_values_are_within_sqlite_integer_range(node)
+                    assert_all_dict_values_are_within_sqlite_integer_range(
+                        node, exclude=("staking_requirement", "total_contributed")
+                    )
 
                     for contributor in node.get("contributors", []):
                         contributor_address = None

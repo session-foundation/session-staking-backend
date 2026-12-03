@@ -14,7 +14,8 @@ from web3.auto.gethdev import async_w3
 from web3.utils.subscriptions import NewHeadsSubscriptionContext, NewHeadsSubscription
 
 from src.config_validate import validate_log_config, validate_contract_addresses
-from src.db.util import is_db_initialized, init_db
+from src.db.migrate import init_or_migrate_db
+from src.staking.migrations import MIGRATIONS
 from src.log import Log
 from src.staking.dataclasses import VestingContract
 from src.staking.read import DBReaderStaking
@@ -405,9 +406,7 @@ async def start(config: EventScannerConfig):
     if config.log_level_generic is not None:
         logging.getLogger(None).setLevel(config.log_level_generic)
 
-    if not is_db_initialized(config.sqlite_db):
-        log.info(f"Initializing database {config.sqlite_db} with schema {config.sqlite_schema}")
-        init_db(config.sqlite_db, config.sqlite_schema)
+    init_or_migrate_db(config.sqlite_db, config.sqlite_schema, MIGRATIONS)
 
     global_db_writer = DBWriterStaking(db_path=config.sqlite_db, log_level=config.log_level, perf=config.enable_perf)
     global_db_reader = DBReaderStaking(db_path=config.sqlite_db, log_level=config.log_level, perf=config.enable_perf)

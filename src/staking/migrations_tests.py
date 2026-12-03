@@ -1,0 +1,98 @@
+import pathlib
+import sqlite3
+
+from ..db.migrate import init_or_migrate_db
+from .dataclasses import RewardsInfo
+from .migrations import AMOUNT_COLUMNS, MIGRATIONS
+from .read import DBReaderStaking
+from .write import DBWriterStaking
+
+HERE = pathlib.Path(__file__).parent
+SCHEMA = str(HERE / "schema.sql")
+SCHEMA_V0 = (HERE / "testdata" / "schema_v0.sql").read_text()
+
+BIG = 2**63 - 1
+
+
+def shape(db):
+    """Every table's columns and every named index, which a migrated database must share with a new one."""
+    with sqlite3.connect(db) as conn:
+        tables = [n for (n,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")]
+        result = {t: list(conn.execute(f"PRAGMA table_info({t})")) for t in tables}
+        for (name, table) in conn.execute(
+            "SELECT name, tbl_name FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL ORDER BY name"
+        ):
+            result[f"index {name}"] = (table, list(conn.execute(f"PRAGMA index_xinfo({name})")))
+        return result
+
+
+def make_v0(path):
+    with sqlite3.connect(path) as conn:
+        conn.executescript(SCHEMA_V0)
+        conn.execute(
+            "INSERT INTO rewards_info VALUES ('0xaa', ?, 1, 2, ?, 3, 4, 5, 6, 7)", (BIG, BIG - 1)
+        )
+        conn.execute(
+            "INSERT INTO contribution_contracts_contributions VALUES ('0xbb', ?, NULL, '0xcc', NULL)", (BIG,)
+        )
+        conn.execute("INSERT INTO vesting_contracts VALUES ('0xdd', '0xee', 123, '0xee', '0xff', 2, 1, 0)")
+
+
+def test_migrated_database_matches_a_new_one(tmp_path):
+    new, old = str(tmp_path / "new.db"), str(tmp_path / "old.db")
+    init_or_migrate_db(new, SCHEMA, MIGRATIONS)
+    make_v0(old)
+
+    init_or_migrate_db(old, SCHEMA, MIGRATIONS)
+
+    assert shape(old) == shape(new)
+
+
+def test_a_new_database_is_in_wal_mode(tmp_path):
+    db = str(tmp_path / "new.db")
+
+    init_or_migrate_db(db, SCHEMA, MIGRATIONS)
+
+    with sqlite3.connect(db) as conn:
+        assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+
+
+def test_migration_keeps_every_amount_exactly(tmp_path):
+    db = str(tmp_path / "old.db")
+    make_v0(db)
+
+    init_or_migrate_db(db, SCHEMA, MIGRATIONS)
+
+    with sqlite3.connect(db) as conn:
+        assert conn.execute("SELECT * FROM rewards_info").fetchall() == [
+            ("0xaa", str(BIG), "1", "2", str(BIG - 1), "3", "4", "5", "6", "7")
+        ]
+        assert conn.execute("SELECT * FROM contribution_contracts_contributions").fetchall() == [
+            ("0xbb", str(BIG), None, "0xcc", None)
+        ]
+        assert conn.execute("SELECT initial_amount FROM vesting_contracts").fetchall() == [("123",)]
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == len(MIGRATIONS)
+
+
+def test_every_amount_column_is_text_in_the_schema(tmp_path):
+    db = str(tmp_path / "new.db")
+    init_or_migrate_db(db, SCHEMA, MIGRATIONS)
+    with sqlite3.connect(db) as conn:
+        for table, amount_columns in AMOUNT_COLUMNS.items():
+            types = {row[1]: row[2] for row in conn.execute(f"PRAGMA table_info({table})")}
+            assert all(types[c] == "TEXT" for c in amount_columns), table
+
+
+def test_amounts_beyond_sqlite_integers_round_trip(tmp_path):
+    db = str(tmp_path / "new.db")
+    init_or_migrate_db(db, SCHEMA, MIGRATIONS)
+    fold = 123_456 * 10**18
+    writer = DBWriterStaking(db_path=db, log_level="ERROR")
+    reader = DBReaderStaking(db_path=db, log_level="ERROR")
+
+    writer.write_rewards_info_to_db([RewardsInfo("0xaa", fold, 1, fold + 1, fold + 2, 3, 4, 5)])
+    writer.write_update_rewards_claim_amounts("0xaa", fold + 3, 6)
+
+    assert reader.get_rewards_info_for_address("0xaa") == RewardsInfo(
+        "0xaa", fold, 1, fold + 1, fold + 2, 3, 4, 5, fold + 3, 6
+    )
