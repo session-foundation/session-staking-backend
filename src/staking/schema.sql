@@ -29,14 +29,15 @@ CREATE TABLE service_nodes_staging (
     requested_unlock_height INTEGER NOT NULL,
     service_node_pubkey BLOB NOT NULL,
     service_node_version TEXT, -- JSON encoded list of integers
-    staking_requirement INTEGER NOT NULL,
+    staking_requirement TEXT NOT NULL,
     state_height INTEGER NOT NULL,
     storage_lmq_port INTEGER,
     storage_port INTEGER,
     storage_server_version TEXT, -- JSON encoded list of integers
     swarm TEXT NOT NULL,
     swarm_id TEXT NOT NULL, -- too large to be an int
-    total_contributed INTEGER NOT NULL,
+    total_contributed TEXT NOT NULL,
+    staking_token TEXT,
 
     PRIMARY KEY(contract_id, fetched_block_height)
 );
@@ -48,7 +49,7 @@ CREATE INDEX service_nodes_staging_fetched_block_height_desc_idx
 
 CREATE TABLE service_nodes_contributions_staging (
     address BLOB NOT NULL,
-    amount INTEGER NOT NULL,
+    amount TEXT NOT NULL,
     beneficiary BLOB,
     contract_id INTEGER NOT NULL,
     fetched_block_height INTEGER NOT NULL,
@@ -90,18 +91,19 @@ CREATE TABLE service_nodes_main (
     requested_unlock_height INTEGER NOT NULL,
     service_node_pubkey BLOB NOT NULL,
     service_node_version TEXT, -- JSON encoded list of integers
-    staking_requirement INTEGER NOT NULL,
+    staking_requirement TEXT NOT NULL,
     state_height INTEGER NOT NULL,
     storage_lmq_port INTEGER,
     storage_port INTEGER,
     storage_server_version TEXT,-- JSON encoded list of integers
     swarm TEXT NOT NULL,
     swarm_id TEXT NOT NULL, -- too large to be an int
-    total_contributed INTEGER NOT NULL,
+    total_contributed TEXT NOT NULL,
     /** NOTE: The exit details below are unique to the main db */
     deregistration_height INTEGER,
     exit_type TEXT,
     liquidation_height INTEGER,
+    staking_token TEXT,
 
     PRIMARY KEY(contract_id)
 );
@@ -113,7 +115,7 @@ CREATE INDEX service_nodes_main_fetched_block_height_desc_idx
 
 CREATE TABLE service_nodes_contributions_main (
     address BLOB NOT NULL,
-    amount INTEGER NOT NULL,
+    amount TEXT NOT NULL,
     beneficiary BLOB,
     contract_id INTEGER NOT NULL,
     fetched_block_height INTEGER NOT NULL,
@@ -135,37 +137,43 @@ CREATE TABLE network_info (
     immutable_block_hash TEXT NOT NULL,
     immutable_block_height INTEGER NOT NULL,
     max_stakers INTEGER NOT NULL,
-    min_operator_contribution INTEGER NOT NULL,
+    min_operator_contribution TEXT NOT NULL,
     nettype TEXT NOT NULL,
     node_count INTEGER NOT NULL,
     pulse_target_timestamp INTEGER NOT NULL,
-    staking_requirement INTEGER NOT NULL,
-    total_staked INTEGER NOT NULL,
-    version TEXT NOT NULL
+    staking_requirement TEXT NOT NULL,
+    total_staked TEXT NOT NULL,
+    version TEXT NOT NULL,
+    new_token_staking_requirement TEXT,
+    new_token_total_staked TEXT
 );
 
 CREATE INDEX network_info_block_height_idx ON network_info(block_height DESC);
 
 CREATE TABLE rewards_info (
-    address BLOB NOT NULL PRIMARY KEY,
-    amount INTEGER NOT NULL,
-    lifetime_liquidated_stakes INTEGER NOT NULL,
-    lifetime_locked_stakes INTEGER NOT NULL,
-    lifetime_rewards INTEGER NOT NULL,
-    lifetime_unlocked_stakes INTEGER NOT NULL,
-    locked_stakes INTEGER NOT NULL,
-    timelocked_stakes INTEGER NOT NULL,
-    claimed_stakes INTEGER NOT NULL DEFAULT 0,
-    claimed_rewards INTEGER NOT NULL DEFAULT 0
+    address BLOB NOT NULL,
+    amount TEXT NOT NULL,
+    lifetime_liquidated_stakes TEXT NOT NULL,
+    lifetime_locked_stakes TEXT NOT NULL,
+    lifetime_rewards TEXT NOT NULL,
+    lifetime_unlocked_stakes TEXT NOT NULL,
+    locked_stakes TEXT NOT NULL,
+    timelocked_stakes TEXT NOT NULL,
+    claimed_stakes TEXT NOT NULL DEFAULT 0,
+    claimed_rewards TEXT NOT NULL DEFAULT 0,
+    token TEXT NOT NULL,
+
+    PRIMARY KEY (address, token)
 );
 
 CREATE TABLE daily_rewards_info (
     address BLOB NOT NULL,
     block INTEGER NOT NULL,
-    lifetime_rewards INTEGER NOT NULL,
+    lifetime_rewards TEXT NOT NULL,
     timestamp FLOAT NOT NULL,
+    token TEXT NOT NULL,
 
-    PRIMARY KEY (address, block)
+    PRIMARY KEY (address, token, block)
 );
 
 CREATE INDEX daily_rewards_info_timestamp_asc ON daily_rewards_info(timestamp ASC);
@@ -174,8 +182,8 @@ CREATE INDEX daily_rewards_info_timestamp_desc ON daily_rewards_info(timestamp D
 CREATE TABLE arbitrum_info (
     block INTEGER PRIMARY KEY NOT NULL,
     timestamp FLOAT NOT NULL DEFAULT ((julianday('now') - 2440587.5)*86400.0), /* unix epoch */
-    balance_reward_rate_pool INTEGER NOT NULL,
-    balance_service_node_rewards INTEGER NOT NULL
+    balance_reward_rate_pool TEXT NOT NULL,
+    balance_service_node_rewards TEXT NOT NULL
 );
 
 CREATE INDEX arbitrum_info_block_idx ON arbitrum_info(block DESC);
@@ -209,10 +217,10 @@ CREATE INDEX contribution_contracts_address_idx ON contribution_contracts(addres
 
 CREATE TABLE contribution_contracts_contributions (
     address             BLOB    NOT NULL,
-    amount              INTEGER NOT NULL DEFAULT 0,
+    amount              TEXT NOT NULL DEFAULT 0,
     beneficiary_address BLOB,
     contract_address    BLOB    NOT NULL,
-    reserved            INTEGER,
+    reserved            TEXT,
 
     FOREIGN KEY (contract_address) REFERENCES contribution_contracts (address),
     PRIMARY KEY (contract_address, address)
@@ -240,7 +248,7 @@ CREATE TABLE smart_contracts (
 CREATE TABLE vesting_contracts (
     address TEXT NOT NULL,
     beneficiary TEXT NOT NULL,
-    initial_amount INTEGER NOT NULL,
+    initial_amount TEXT NOT NULL,
     initial_beneficiary TEXT NOT NULL,
     revoker TEXT NOT NULL,
     time_end INTEGER NOT NULL,

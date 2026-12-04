@@ -63,6 +63,12 @@ def hexify(container):
         else:
             hexify(v)
 
+def parse_amount(value: int | str | None) -> int | None:
+    """A token amount from oxend: an integer, or a "0x" hex string from oxend 12."""
+    if value is None or isinstance(value, int):
+        return value
+    return int(value, 16) if value.startswith("0x") else int(value)
+
 def eth_format(addr: Union[bytes, str]) -> ChecksumAddress:
     try:
         return eth_utils.to_checksum_address(addr)

@@ -14,7 +14,8 @@ from web3.auto.gethdev import async_w3
 from web3.utils.subscriptions import NewHeadsSubscriptionContext, NewHeadsSubscription
 
 from src.config_validate import validate_log_config, validate_contract_addresses
-from src.db.util import is_db_initialized, init_db
+from src.db.migrate import init_or_migrate_db
+from src.staking.migrations import MIGRATIONS
 from src.log import Log
 from src.staking.dataclasses import VestingContract
 from src.staking.read import DBReaderStaking
@@ -211,13 +212,13 @@ async def init_global_contracts(w3: AsyncWeb3, config: EventScannerConfig):
     sn_contrib_factory.queue_past_events_for_scanning(address=config.addr_sn_contrib_factory)
     event_addresses.add(config.addr_sn_contrib_factory)
     for event in sn_contrib_factory.get_events(config.addr_sn_contrib_factory):
-        topic_map[event().topic] = (sn_contrib_factory.event_abis[event.name], sn_contrib_factory.handle_event)
+        topic_map[event().topic] = (event._get_event_abi(), sn_contrib_factory.handle_event)
 
-    snr = ServiceNodeRewards(w3=w3, db_writer=global_db_writer, db_reader=global_db_reader, log=log, event_queue=event_queue)
+    snr = ServiceNodeRewards(w3=w3, db_writer=global_db_writer, db_reader=global_db_reader, log=log, event_queue=event_queue, sesh_token=config.addr_token)
     snr.queue_past_events_for_scanning(config.addr_sn_rewards)
     event_addresses.add(config.addr_sn_rewards)
     for event in snr.get_events(config.addr_sn_rewards):
-        topic_map[event().topic] = (snr.event_abis[event.name], snr.handle_event)
+        topic_map[event().topic] = (event._get_event_abi(), snr.handle_event)
 
     rrp = RewardRatePool(w3=w3, db_writer=global_db_writer, log=log, event_queue=event_queue)
     rrp.queue_past_events_for_scanning(
@@ -225,14 +226,14 @@ async def init_global_contracts(w3: AsyncWeb3, config: EventScannerConfig):
     )
     event_addresses.add(config.addr_reward_rate_pool)
     for event in rrp.get_events(config.addr_reward_rate_pool):
-        topic_map[event().topic] = (rrp.event_abis[event.name], rrp.handle_event)
+        topic_map[event().topic] = (event._get_event_abi(), rrp.handle_event)
 
     osu = Ownable2StepUpgradeable(w3=w3, db_writer=global_db_writer, log=log, event_queue=event_queue)
     osu.queue_past_events_for_scanning(
         [config.addr_sn_contrib_factory, config.addr_sn_rewards, config.addr_reward_rate_pool]
     )
     for event in osu.get_events([config.addr_sn_contrib_factory, config.addr_sn_rewards, config.addr_reward_rate_pool]):
-        topic_map[event().topic] = (osu.event_abis[event.name], osu._handle_event)
+        topic_map[event().topic] = (event._get_event_abi(), osu._handle_event)
 
 
     pu = PausableUpgradeable(w3=w3, db_writer=global_db_writer, log=log, event_queue=event_queue)
@@ -240,14 +241,14 @@ async def init_global_contracts(w3: AsyncWeb3, config: EventScannerConfig):
         [config.addr_sn_contrib_factory, config.addr_sn_rewards]
     )
     for event in pu.get_events([config.addr_sn_contrib_factory, config.addr_sn_rewards]):
-        topic_map[event().topic] = (pu.event_abis[event.name], pu._handle_event)
+        topic_map[event().topic] = (event._get_event_abi(), pu._handle_event)
 
     ierc = IERC1967(w3=w3, db_writer=global_db_writer, log=log, event_queue=event_queue)
     ierc.queue_past_events_for_scanning(
         [config.addr_sn_contrib_factory, config.addr_sn_rewards, config.addr_reward_rate_pool]
     )
     for event in ierc.get_events([config.addr_sn_contrib_factory, config.addr_sn_rewards, config.addr_reward_rate_pool]):
-        topic_map[event().topic] = (ierc.event_abis[event.name], ierc._handle_event)
+        topic_map[event().topic] = (event._get_event_abi(), ierc._handle_event)
 
     if config.ws_watch_token_events:
         log.warning("Watching all token events, this may greatly increase the rescan time (ws_watch_token_events=True)")
@@ -255,7 +256,7 @@ async def init_global_contracts(w3: AsyncWeb3, config: EventScannerConfig):
         tok.queue_past_events_for_scanning(config.addr_token)
 
         for event in tok.get_events(config.addr_token):
-           topic_map[event().topic] = (tok.event_abis[event.name], tok.handle_event)
+           topic_map[event().topic] = (event._get_event_abi(), tok.handle_event)
 
     for topic in topic_map.keys():
         log.info(f"Added topic: {topic}")
@@ -271,7 +272,7 @@ async def get_latency(w3: AsyncWeb3):
     return time.time_ns() - start
 
 
-async def handle_logs(config: EventScannerConfig, handler_context: NewHeadsSubscriptionContext, logs, depth):
+async def handle_logs(config: EventScannerConfig, handler_context: NewHeadsSubscriptionContext, logs, depth, to_block):
     assert depth < 2
     depth += 1
     deploy_topic = sn_contrib_factory.factory(config.addr_sn_contrib_factory).events["NewServiceNodeContributionContract"]().topic
@@ -288,13 +289,15 @@ async def handle_logs(config: EventScannerConfig, handler_context: NewHeadsSubsc
                         block = event["blockNumber"]
                         contract_address = data.args.get("contributorContract")
                         new_logs = []
+                        # The scan asked for the addresses known before it: none of this contract's logs, up to
+                        # the scan's last block, were in its answer.
                         for new_event in await handler_context.async_w3.eth.get_logs({
                             "fromBlock": block,
-                            "toBlock": block,
+                            "toBlock": to_block,
                             "address": contract_address,
                         }):
                             new_logs.append(new_event)
-                        await handle_logs(config, handler_context, new_logs, depth)
+                        await handle_logs(config, handler_context, new_logs, depth, to_block)
 
 next_block = 0
 last_block = 0
@@ -318,7 +321,7 @@ async def new_heads_handler(config: EventScannerConfig, handler_context: NewHead
         }):
             logs.append(event)
 
-        await handle_logs(config, handler_context, logs, 0)
+        await handle_logs(config, handler_context, logs, 0, block)
         last_block = block
         next_block = block + (1 if was_cut_off else config.refresh_block_interval)
     
@@ -405,9 +408,7 @@ async def start(config: EventScannerConfig):
     if config.log_level_generic is not None:
         logging.getLogger(None).setLevel(config.log_level_generic)
 
-    if not is_db_initialized(config.sqlite_db):
-        log.info(f"Initializing database {config.sqlite_db} with schema {config.sqlite_schema}")
-        init_db(config.sqlite_db, config.sqlite_schema)
+    init_or_migrate_db(config.sqlite_db, config.sqlite_schema, MIGRATIONS)
 
     global_db_writer = DBWriterStaking(db_path=config.sqlite_db, log_level=config.log_level, perf=config.enable_perf)
     global_db_reader = DBReaderStaking(db_path=config.sqlite_db, log_level=config.log_level, perf=config.enable_perf)

@@ -3,7 +3,7 @@ from contextlib import closing
 
 from ..db.read import DBReader
 from .dataclasses import DBNode, DBContributionMain, DBNetworkInfo, DBContributionContract, \
-    DBContributionContractContribution, SmartContractABI, ArbitrumInfo, VestingContract, RewardsInfo, \
+    DBContributionContractContribution, ArbitrumInfo, VestingContract, RewardsInfo, \
     DailyRewardInfoNode
 from ..db.util import sql_connect_in_read_mode
 from ..log import Log
@@ -52,6 +52,14 @@ class DBReaderStaking:
                 self.log.debug("Network Info: {}".format(network_info))
                 self.log.perf.end("get_network_info")
                 return network_info
+
+    def get_network_info_if_any(self) -> DBNetworkInfo | None:
+        """The stored network info, or None before the fetcher has written any."""
+        with closing(sql_connect_in_read_mode(self.db_path)) as connection:
+            with closing(connection.cursor()) as cursor:
+                cursor.execute("SELECT * FROM network_info LIMIT 1")
+                row = cursor.fetchone()
+                return None if row is None else DBNetworkInfo(*row)
 
     def get_last_fetched_arbitrum_event_block_height(self) -> int:
         self.log.perf.start("get_last_fetched_arbitrum_event_block_height")
@@ -154,11 +162,12 @@ class DBReaderStaking:
             with closing(connection.cursor()) as cursor:
                 parsed_nodes = {}
 
-                # TODO: investigate using a join or something less messy than two select * queries
+                # The two tables' columns differ in order, so nodes are built from column names.
+                cursor.row_factory = sqlite3.Row
                 cursor.execute("""SELECT * FROM service_nodes_main""")
 
                 for node in cursor.fetchall():
-                    node_dict = DBNode(*node, contributors=[], events=[])
+                    node_dict = DBNode(**node, contributors=[], events=[])
                     parsed_nodes[node_dict.contract_id] = node_dict
 
                 # We want to sort by fetched_block_height in ascending order so later updates overwrite earlier ones
@@ -167,7 +176,7 @@ class DBReaderStaking:
                 )
 
                 for node in cursor.fetchall():
-                    node_dict = DBNode(*node, exit_type=None, deregistration_height=None, liquidation_height=None, contributors=[], events=[])
+                    node_dict = DBNode(**node, exit_type=None, deregistration_height=None, liquidation_height=None, contributors=[], events=[])
                     existing_node = parsed_nodes.get(node_dict.contract_id)
                     if existing_node is not None:
                         existing_node.exit_type = node_dict.exit_type
@@ -176,6 +185,7 @@ class DBReaderStaking:
                     parsed_nodes[node_dict.contract_id] = node_dict
 
 
+                cursor.row_factory = None
                 cursor.execute("""SELECT * from service_nodes_contributions_main""")
 
                 db_contributions_main = [DBContributionMain(*contribution) for contribution in cursor.fetchall()]
@@ -237,64 +247,44 @@ class DBReaderStaking:
                 self.log.perf.end("get_contribution_addresses")
                 return addresses
 
-    def get_rewards_info(self):
+    def get_rewards_info(self) -> dict[str, dict[str, RewardsInfo]]:
+        """Each wallet's rewards, by token."""
         self.log.perf.start("get_rewards_info")
         with closing(sql_connect_in_read_mode(self.db_path)) as connection:
             with closing(connection.cursor()) as cursor:
                 cursor.execute("SELECT * FROM rewards_info")
-                rewards = [RewardsInfo(*info) for info in cursor.fetchall()]
-                rewards_info = {info.address: info for info in rewards}
+                rewards_info = {}
+                for row in cursor.fetchall():
+                    info = RewardsInfo(*row)
+                    rewards_info.setdefault(info.address, {})[info.token] = info
                 self.log.debug("Rewards info: {}".format(len(rewards_info)))
                 self.log.perf.end("get_rewards_info")
                 return rewards_info
 
-    def get_rewards_info_for_address(self, address: str):
+    def get_rewards_info_for_address(self, address: str, token: str) -> RewardsInfo | None:
         self.log.perf.start("get_rewards_info_for_address")
         with closing(sql_connect_in_read_mode(self.db_path)) as connection:
             with closing(connection.cursor()) as cursor:
-                cursor.execute("SELECT * FROM rewards_info WHERE address = ?", (address,))
-                if cursor.rowcount == 0:
-                    return None
-                info = RewardsInfo(*cursor.fetchone())
+                cursor.execute("SELECT * FROM rewards_info WHERE address = ? AND token = ?", (address, token))
+                row = cursor.fetchone()
+                info = RewardsInfo(*row) if row is not None else None
                 self.log.debug("Rewards info: {}".format(info))
                 self.log.perf.end("get_rewards_info_for_address")
                 return info
 
-    def get_daily_rewards_info_for_address(self, address: str, from_block: int = 0):
-        with closing(sql_connect_in_read_mode(self.db_path)) as connection:
-            with closing(connection.cursor()) as cursor:
-                cursor.execute("SELECT block, lifetime_rewards, timestamp FROM daily_rewards_info WHERE address = ? AND block >= ?", (address, from_block))
-                info = [DailyRewardInfoNode(*node) for node in cursor.fetchall()]
-                return info
-
-    def get_smart_contract_abis(self):
-        self.log.perf.start("get_smart_contract_abis")
+    def get_daily_rewards_info_for_address(self, address: str, from_block: int = 0) -> dict[str, list[DailyRewardInfoNode]]:
+        """The address's daily lifetime rewards snapshots, by token."""
         with closing(sql_connect_in_read_mode(self.db_path)) as connection:
             with closing(connection.cursor()) as cursor:
                 cursor.execute(
-                    """
-                    SELECT * FROM smart_contract_abis
-                    """
+                    "SELECT token, block, lifetime_rewards, timestamp FROM daily_rewards_info"
+                    " WHERE address = ? AND block >= ? ORDER BY token, block",
+                    (address, from_block),
                 )
-                abis = [SmartContractABI(*abi) for abi in cursor.fetchall()]
-                self.log.debug("Smart contract abis: {}".format(len(abis)))
-                self.log.perf.end("get_smart_contract_abis")
-                return abis
-
-    def get_smart_contract_abi(self, name: str):
-        self.log.perf.start("get_smart_contract_abi")
-        with closing(sql_connect_in_read_mode(self.db_path)) as connection:
-            with closing(connection.cursor()) as cursor:
-                cursor.execute(
-                    """
-                    SELECT * FROM smart_contract_abis WHERE name = ?
-                    """,
-                    (name,),
-                )
-                abi = SmartContractABI(*cursor.fetchone())
-                self.log.debug("Smart contract abi: {}".format(abi))
-                self.log.perf.end("get_smart_contract_abi")
-                return abi
+                by_token: dict[str, list[DailyRewardInfoNode]] = {}
+                for token, *node in cursor.fetchall():
+                    by_token.setdefault(token, []).append(DailyRewardInfoNode(*node))
+                return by_token
 
     def get_smart_contract_names(self) -> list[str]:
         self.log.perf.start("get_smart_contract_names")
@@ -381,20 +371,20 @@ class DBReaderStaking:
                 self.log.perf.end("get_arbitrum_events")
                 return events
 
-    def get_arbitrum_events_by_name(self, name: str, from_block = 0):
-        self.log.perf.start("get_arbitrum_events_by_name")
-        assert from_block >= 0, "from_block must be >= 0"
+    def get_arbitrum_events_by_name(self, name: str):
+        return self.get_arbitrum_events_by_names([name])
+
+    def get_arbitrum_events_by_names(self, names: list[str]):
+        self.log.perf.start("get_arbitrum_events_by_names")
         with closing(sql_connect_in_read_mode(self.db_path)) as connection:
             with closing(connection.cursor()) as cursor:
                 cursor.execute(
-                    """
-                    SELECT * FROM arbitrum_events WHERE name = ?
-                    """,
-                    (name,),
+                    "SELECT * FROM arbitrum_events WHERE name IN ({})".format(",".join(["?"] * len(names))),
+                    tuple(names),
                 )
                 events = [ProcessedEvent(*event) for event in cursor.fetchall()]
                 self.log.debug("Arbitrum events: {}".format(len(events)))
-                self.log.perf.end("get_arbitrum_events_by_name")
+                self.log.perf.end("get_arbitrum_events_by_names")
                 return events
 
     def get_arbitrum_events_by_main_args_desc(self, main_args: list[str]):

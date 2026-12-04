@@ -28,6 +28,15 @@ def validate_contract_addresses(conf):
     assert is_checksum_address(conf.addr_sn_rewards), "addr_sn_rewards is not a valid checksum address"
     assert is_checksum_address(conf.addr_reward_rate_pool), "addr_reward_rate_pool is not a valid checksum address"
 
+def validate_tokens(conf):
+    tokens = conf.get_tokens()
+    for token in tokens:
+        assert is_checksum_address(token.address), f"token {token.symbol} address is not a valid checksum address"
+        assert isinstance(token.decimals, int) and 0 <= token.decimals <= 77, f"token {token.symbol} has invalid decimals"
+    assert len({t.symbol for t in tokens}) == len(tokens), "tokens has a repeated symbol"
+    assert len({t.address for t in tokens}) == len(tokens), "tokens has a repeated address"
+    assert conf.addr_token in {t.address for t in tokens}, "tokens must include addr_token (SESH)"
+
 def validate_web3_client(conf):
     assert conf.web3_provider_urls is not None and len(
         conf.web3_provider_urls

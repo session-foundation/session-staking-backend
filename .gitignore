@@ -1,5 +1,7 @@
 /*.db
+/*.db.migrate-lock
 /src/config.py
 /__pycache__
 /oxend/*.sock
 */__pycache__
+__pycache__/

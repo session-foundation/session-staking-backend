@@ -4,7 +4,6 @@ from eth_typing import ChecksumAddress
 from web3 import AsyncWeb3
 from web3.contract.async_contract import AsyncContractEvent
 from web3.types import EventData
-from web3.utils.subscriptions import EthSubscriptionContext
 
 from src.staking.read import DBReaderStaking
 from src.staking.write import DBWriterStaking
@@ -47,8 +46,7 @@ class ServiceNodeContributionFactory(ContractWS):
             existing_topic = self.topic_map.get(event().topic)
             if existing_topic is None:
                 print(f"Adding topic f{event.name}: {event().topic}")
-                self.topic_map[event().topic] = (self.service_node_contribution_contract.event_abis[event.name], self.service_node_contribution_contract.handle_event)
-
+                self.topic_map[event().topic] = (event._get_event_abi(), self.service_node_contribution_contract.handle_event)
 
     async def handle_event(self, event: EventData):
         address = event.args.get("contributorContract")
@@ -61,8 +59,7 @@ class ServiceNodeContributionFactory(ContractWS):
             existing_topic = self.topic_map.get(topic)
             if existing_topic is None:
                 self.log.debug(f"Adding new topic {topic}")
-                self.topic_map[topic] = (self.service_node_contribution_contract.event_abis[event.name], self.service_node_contribution_contract.handle_event)
-
+                self.topic_map[topic] = (event._get_event_abi(), self.service_node_contribution_contract.handle_event)
 
     async def handle_event_bootstrap(self, event: EventData):
         address = event.args.get("contributorContract")
@@ -70,19 +67,13 @@ class ServiceNodeContributionFactory(ContractWS):
         self.db_writer.write_new_contribution_contract(address, event.args.get("operator"), parse_ed25519_pubkey(event.args.get("serviceNodePubkey")))
         self.bootstrap_contribution_contract_addresses.append(address)
 
-
-    async def handle_event_sub(self, event: EthSubscriptionContext):
-        return await self.handle_event(self._parse_event(event))
-
     def get_events(self, address: ChecksumAddress) -> list[AsyncContractEvent]:
-        events = self.factory(address).events
-        return [events[name] for name in self.event_names]
+        return self.versioned_events(address, self.event_names)
 
     def queue_past_events_for_scanning(self, address: ChecksumAddress):
         return queue_past_events_for_scanning(
             events=self.get_events(address),
             event_queue=self.event_queue,
-            event_abis=self.event_abis,
             handler_past=self.handle_event_bootstrap,
             start_block=self.start_block,
         )

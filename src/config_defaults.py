@@ -6,6 +6,7 @@
 # To override things that are specific to mainnet/testnet/etc. add `config.whatever = ...` lines
 # into `mainnet.py`/`testnet.py`/etc.
 import logging
+from dataclasses import dataclass
 
 # LMQ RPC endpoint of oxend; can be a unix socket 'ipc:///path/to/oxend.sock' or a tcp socket
 # 'tcp://127.0.0.1:5678'.  mainnet_rpc/testnet_rpc/devnet_rpc are selected based on whether the
@@ -14,6 +15,13 @@ import logging
 # SQLite database used for persistent data, such as shorted registration URL tokens.
 
 B58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+
+
+@dataclass(frozen=True)
+class Token:
+    symbol: str
+    address: str
+    decimals: int
 
 
 class Backend:
@@ -34,7 +42,11 @@ class Backend:
     web3_caller_address:    str | None = None
     web3_private_key:       str | None = None
     addr_reward_rate_pool:         str = "0x11f040E89dFAbBA9070FFE6145E914AC68DbFea0"
+    # The SESH token.
     addr_token:                    str = "0x10Ea9E5303670331Bdddfa66A4cEA47dae4fcF3b"
+    # The tokens nodes stake or rewards pay in, with their symbol and decimals. Stored amounts are keyed by the
+    # address oxend and the contract report, listed here or not. Empty means SESH at addr_token only.
+    tokens:                list[Token] = []
     addr_sn_contrib:               str = "0x0000000000000000000000000000000000000000"
     addr_sn_contrib_factory:       str = "0x8129bE2D5eF7ACd39483C19F28DE86b7EF19DBCA"
     addr_sn_rewards:               str = "0xC2B9fC251aC068763EbDfdecc792E3352E351c00"
@@ -134,6 +146,9 @@ class Backend:
     prices_sqlite_schema:               str = "src/price/schema.sql"
     prices_api_default_token:           str = "ethereum"
     prices_api_refetch_interval_seconds:int = 300
+
+    def get_tokens(self) -> list[Token]:
+        return self.tokens or [Token("SESH", self.addr_token, 9)]
 
 # Session mainnet contracts
 mainnet_backend = Backend()

@@ -1,6 +1,30 @@
+from dataclasses import dataclass
+
+from web3.exceptions import BadFunctionCallOutput, ContractLogicError
+
 from ..client import Web3Client
 from ..contracts.contract import ContractInterface
 from ..event_scanner import EventScanner
+
+# Only these getters: the contract's bundled JSON ABI predates the new token.
+REQUIREMENTS_ABI = [
+    {"type": "function", "name": name, "stateMutability": "view", "inputs": [],
+     "outputs": [{"name": "", "type": output}]}
+    for name, output in (
+        ("stakingRequirement", "uint256"),
+        ("maxContributors", "uint256"),
+        ("newToken", "address"),
+        ("newTokenStakingRequirement", "uint256"),
+    )
+]
+
+
+@dataclass
+class StakingRequirements:
+    staking_requirement: int
+    max_contributors: int
+    new_token: str | None = None
+    new_token_staking_requirement: int | None = None
 
 
 class ServiceNodeRewardsRecipient:
@@ -95,4 +119,21 @@ class ServiceNodeRewardsInterface(ContractInterface):
         entry.value = result
         self.address_map[eth_address] = entry
 
+        return result
+
+    def staking_requirements(self) -> StakingRequirements:
+        """The requirements the rewards contract enforces; the new token's are None until the contract has one."""
+        contract = self.web3_client.web3.eth.contract(address=self.contract_address, abi=REQUIREMENTS_ABI)
+        result = StakingRequirements(
+            staking_requirement=contract.functions.stakingRequirement().call(),
+            max_contributors=contract.functions.maxContributors().call(),
+        )
+        try:
+            new_token = contract.functions.newToken().call()
+            # The upgraded contract reports the zero address until it is given a new token.
+            if int(new_token, 16) != 0:
+                result.new_token = new_token
+                result.new_token_staking_requirement = contract.functions.newTokenStakingRequirement().call()
+        except (ContractLogicError, BadFunctionCallOutput):
+            pass
         return result

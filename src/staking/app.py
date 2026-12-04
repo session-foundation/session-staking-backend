@@ -10,6 +10,7 @@ from eth_typing import ChecksumAddress
 from uwsgidecorators import timer
 from werkzeug.exceptions import GatewayTimeout
 
+from .. import config as backend_config
 from .api_amounts import amounts_as_text
 from .contract_filters import parse_contract_address, parse_contract_statuses
 from .dataclasses import ArbitrumInfo, RewardsInfo, DailyRewardInfoNode
@@ -80,7 +81,7 @@ class App(FlaskApp):
 
     def get_arbitrum_events(self):
         self.log.perf.start("get_arbitrum_sn_events")
-        missed_events = self.db_reader.get_arbitrum_events(from_block=self.arb_event_next_block, names=["NewServiceNodeV2", "ServiceNodeExitRequest", "ServiceNodeExit", "ServiceNodeLiquidated"])
+        missed_events = self.db_reader.get_arbitrum_events(from_block=self.arb_event_next_block, names=["NewServiceNodeV2", "NewServiceNodeV3", "ServiceNodeExitRequest", "ServiceNodeExit", "ServiceNodeLiquidated"])
         latest_block = self.arb_event_next_block - 1
 
         for event in missed_events:
@@ -200,7 +201,7 @@ def create_app(config: StakingAppConfig) -> App:
         events_exit = app.db_reader.get_arbitrum_events_by_name("ServiceNodeExit")
         sn_ids_exited = set([event.args["serviceNodeID"] for event in events_exit])
         new_seed_events = app.db_reader.get_arbitrum_events_by_name("NewSeededServiceNode")
-        new_sn_v2_events = app.db_reader.get_arbitrum_events_by_name("NewServiceNodeV2")
+        new_sn_events = app.db_reader.get_arbitrum_events_by_names(["NewServiceNodeV2", "NewServiceNodeV3"])
         node_dict = {}
 
         for event in new_seed_events:
@@ -211,7 +212,7 @@ def create_app(config: StakingAppConfig) -> App:
                 "in": sn_id not in sn_ids_exited
             }
 
-        for event in new_sn_v2_events:
+        for event in new_sn_events:
             sn_id = event.args["serviceNodeID"]
             node_dict[sn_id] = {
                 "bls": parse_bls_pubkey(event.args.get("pubkey")),
@@ -233,7 +234,7 @@ def create_app(config: StakingAppConfig) -> App:
         events_exit = app.db_reader.get_arbitrum_events_by_name("ServiceNodeExit")
         sn_ids_exited = set([event.args["serviceNodeID"] for event in events_exit])
         new_seed_events = app.db_reader.get_arbitrum_events_by_name("NewSeededServiceNode")
-        new_sn_v2_events = app.db_reader.get_arbitrum_events_by_name("NewServiceNodeV2")
+        new_sn_events = app.db_reader.get_arbitrum_events_by_names(["NewServiceNodeV2", "NewServiceNodeV3"])
         contract_id_map = {}
 
         for event in new_seed_events:
@@ -241,7 +242,7 @@ def create_app(config: StakingAppConfig) -> App:
             if sn_id not in sn_ids_exited:
                 contract_id_map[parse_bls_pubkey(event.args["blsPubkey"])] = sn_id
 
-        for event in new_sn_v2_events:
+        for event in new_sn_events:
             sn_id = event.args["serviceNodeID"]
             if sn_id not in sn_ids_exited:
                 contract_id_map[parse_bls_pubkey(event.args["pubkey"])] = sn_id
@@ -332,13 +333,6 @@ def create_app(config: StakingAppConfig) -> App:
     @app.route("/contract/names")
     def route_get_abi_names():
         return json_res({"names": list(get_cached_allowed_contract_names())})
-
-    @app.route("/contract/abis")
-    def route_get_abis():
-        return json_res(
-            {"abis": app.cache.get("abis_all", getter=app.db_reader.get_smart_contract_abis,
-                                   ttl=config.stale_time_seconds_contract_abis)}
-        )
 
     @app.route("/contract/addresses")
     def get_contract_addresses():
@@ -434,21 +428,6 @@ def create_app(config: StakingAppConfig) -> App:
         except Exception as e:
             app.logger.error(f"Exception: {e}")
             return flask.abort(500, e)
-
-    @app.route("/contract/abi/<contract_name>")
-    def get_abi(contract_name: str):
-        if contract_name not in get_cached_allowed_contract_names():
-            return flask.abort(404, f"Contract {contract_name} not found")
-
-        return json_res(
-            {
-                "contract": app.cache.get(
-                    "abi-{}".format(contract_name), getter=app.db_reader.get_smart_contract_abi,
-                    getter_args=contract_name,
-                    ttl=config.stale_time_seconds_contract_abis
-                )
-            }
-        )
 
     @app.route("/contract/address/<contract_name>")
     def get_contract_address(contract_name: str):
@@ -590,16 +569,15 @@ def create_app(config: StakingAppConfig) -> App:
         return app.cache.get(f"rewards_info", getter=app.db_reader.get_rewards_info,
                              invalidate_timestamp=get_next_block_timestamp_est())
 
-    def get_rewards_info_for_address_cached(eth_wal: str):
-        address = eth_format(eth_wal)
-        rewards_info = get_rewards_info_cached()
-        return rewards_info.get(address, RewardsInfo(address=address, amount=0, lifetime_liquidated_stakes=0,
-                                                     lifetime_locked_stakes=0, lifetime_rewards=0,
-                                                     lifetime_unlocked_stakes=0, locked_stakes=0,
-                                                     timelocked_stakes=0))
-
     def get_rewards_info_response(eth_wal: str):
-        return json_res({"rewards": get_rewards_info_for_address_cached(eth_wal)})
+        address = eth_format(eth_wal)
+        by_token = get_rewards_info_cached().get(address, {})
+        sesh = eth_format(backend_config.backend.addr_token)
+        empty_sesh = RewardsInfo(address=address, amount=0, lifetime_liquidated_stakes=0, lifetime_locked_stakes=0,
+                                 lifetime_rewards=0, lifetime_unlocked_stakes=0, locked_stakes=0,
+                                 timelocked_stakes=0, token=sesh)
+        # `rewards` stays SESH-only, as clients from before the upgrade read it.
+        return json_res({"rewards": by_token.get(sesh, empty_sesh), "rewards_by_token": by_token})
 
     def get_rewards_signature_response(eth_wal: str):
         try:
@@ -636,7 +614,12 @@ def create_app(config: StakingAppConfig) -> App:
 
     @app.route("/daily-rewards/<eth_wallet:eth_wal>")
     def get_daily_rewards(eth_wal: str):
-        return json_res({"rewards": get_daily_rewards_info_cached(eth_wal)})
+        by_token = get_daily_rewards_info_cached(eth_wal)
+        # `rewards` stays SESH's, as before per-token rewards.
+        return json_res({
+            "rewards": by_token.get(eth_format(backend_config.backend.addr_token), []),
+            "rewards_by_token": by_token,
+        })
 
 
     """
@@ -719,6 +702,7 @@ def create_app(config: StakingAppConfig) -> App:
 
         return {
             "staking_requirement": staking_requirement,
+            "new_token_staking_requirement": net_info.get("new_token_staking_requirement"),
             "staking_reward_pool": arb_info.balance_reward_rate_pool,
             "contract_address": contract_address,
         }
