@@ -168,7 +168,8 @@ class DBWriterStaking:
     def write_nodes_to_main_db(self, immutable_height: int):
         """
         Gets all nodes from the staging db at or below the immutable_height and writes them to the main db then remove
-        those nodes from the staging db.
+        those nodes from the staging db. Every staged height is written, oldest first: the height a node was last
+        seen at is the only one with its final state, such as the unlock height of a node that then left.
         """
         self.log.perf.start("write_nodes_to_main_db")
         with closing(sql_connect_in_write_mode(self.db_path)) as connection:
@@ -178,7 +179,8 @@ class DBWriterStaking:
 
                 cursor.execute(
                     """
-                    SELECT * FROM service_nodes_staging WHERE fetched_block_height = ?
+                    SELECT * FROM service_nodes_staging WHERE fetched_block_height <= ?
+                    ORDER BY fetched_block_height ASC
                     """,
                     (immutable_height,),
                 )
@@ -256,7 +258,8 @@ class DBWriterStaking:
 
                 cursor.execute(
                     """
-                    SELECT * FROM service_nodes_contributions_staging WHERE fetched_block_height = ?
+                    SELECT * FROM service_nodes_contributions_staging WHERE fetched_block_height <= ?
+                    ORDER BY fetched_block_height ASC
                     """,
                     (immutable_height,),
                 )
@@ -341,7 +344,8 @@ class DBWriterStaking:
                     UPDATE service_nodes_main SET
                         deregistration_height = ?,
                         exit_type = ?,
-                        liquidation_height = ?
+                        liquidation_height = ?,
+                        requested_unlock_height = COALESCE(?, requested_unlock_height)
                     WHERE pubkey_bls = ?
                     """,
                     (
@@ -349,6 +353,7 @@ class DBWriterStaking:
                             e.deregistration_height,
                             e.exit_type,
                             e.liquidation_height,
+                            e.requested_unlock_height,
                             e.pubkey_bls,
                         )
                         for e in exit_list

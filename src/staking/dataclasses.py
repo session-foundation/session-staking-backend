@@ -75,6 +75,8 @@ class DBNodeExit:
     deregistration_height: int | None
     exit_type: str
     liquidation_height: int
+    # Of a node that unlocked: a fetcher that missed its last block in the list has no other source for it.
+    requested_unlock_height: int | None = None
 
 
 @dataclass

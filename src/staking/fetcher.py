@@ -47,6 +47,34 @@ def rewards_by_token(balance: dict, sesh_token: str) -> dict[str, dict]:
     return {eth_format(token): entry for token, entry in amounts.items()}
 
 
+def exit_events_from(exit_liquidation_list: list[dict], log) -> list[DBNodeExit]:
+    """The nodes oxend lists as having left, with how and when. A node that unlocked keeps its unlock height here."""
+    exit_events = []
+    for entry in exit_liquidation_list:
+        info = entry.get("info")
+        pubkey_bls = info.get("bls_public_key")
+        if pubkey_bls is None:
+            pubkey_bls = info.get("pubkey_bls")
+            if pubkey_bls is None:
+                log.warning(f"info.bls_public_key is None for bls_exit_liquidation_list entry: {entry}")
+                continue
+
+        exit_type = entry.get("type")
+        exit_events.append(
+            DBNodeExit(
+                pubkey_bls=pubkey_bls,
+                deregistration_height=entry.get("height") if exit_type == "deregister" else None,
+                exit_type=exit_type,
+                liquidation_height=entry.get("liquidation_height"),
+                # The height it left at stands in when oxend's details no longer have the unlock height.
+                requested_unlock_height=(info.get("requested_unlock_height") or entry.get("height"))
+                if exit_type == "exit"
+                else None,
+            )
+        )
+    return exit_events
+
+
 class App:
     def __init__(self, name, run_once_as_script=False):
         super().__init__()
@@ -499,25 +527,7 @@ class App:
             self.log.warning("bls_exit_liquidation_list is None, fetching exit list failed")
             return
 
-        exit_events = []
-        for entry in exit_liquidation_list:
-
-            pubkey_bls = entry.get("info").get("bls_public_key")
-            if pubkey_bls is None:
-                pubkey_bls = entry.get("info").get("pubkey_bls")
-                if pubkey_bls is None:
-                    self.log.warning(f"info.bls_public_key is None for bls_exit_liquidation_list entry: {entry}")
-                    continue
-
-            exit_type = entry.get("type")
-            exit_events.append(
-                DBNodeExit(
-                    pubkey_bls=pubkey_bls,
-                    deregistration_height=entry.get("height") if exit_type == "deregister" else None,
-                    exit_type=exit_type,
-                    liquidation_height=entry.get("liquidation_height"),
-                )
-            )
+        exit_events = exit_events_from(exit_liquidation_list, self.log)
 
         self.log.debug("Processed {} exit events".format(len(exit_events)))
         self.db_writer.write_exit_list_to_db(exit_events)
