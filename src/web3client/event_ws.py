@@ -272,7 +272,7 @@ async def get_latency(w3: AsyncWeb3):
     return time.time_ns() - start
 
 
-async def handle_logs(config: EventScannerConfig, handler_context: NewHeadsSubscriptionContext, logs, depth):
+async def handle_logs(config: EventScannerConfig, handler_context: NewHeadsSubscriptionContext, logs, depth, to_block):
     assert depth < 2
     depth += 1
     deploy_topic = sn_contrib_factory.factory(config.addr_sn_contrib_factory).events["NewServiceNodeContributionContract"]().topic
@@ -289,13 +289,15 @@ async def handle_logs(config: EventScannerConfig, handler_context: NewHeadsSubsc
                         block = event["blockNumber"]
                         contract_address = data.args.get("contributorContract")
                         new_logs = []
+                        # The scan asked for the addresses known before it: none of this contract's logs, up to
+                        # the scan's last block, were in its answer.
                         for new_event in await handler_context.async_w3.eth.get_logs({
                             "fromBlock": block,
-                            "toBlock": block,
+                            "toBlock": to_block,
                             "address": contract_address,
                         }):
                             new_logs.append(new_event)
-                        await handle_logs(config, handler_context, new_logs, depth)
+                        await handle_logs(config, handler_context, new_logs, depth, to_block)
 
 next_block = 0
 last_block = 0
@@ -319,7 +321,7 @@ async def new_heads_handler(config: EventScannerConfig, handler_context: NewHead
         }):
             logs.append(event)
 
-        await handle_logs(config, handler_context, logs, 0)
+        await handle_logs(config, handler_context, logs, 0, block)
         last_block = block
         next_block = block + (1 if was_cut_off else config.refresh_block_interval)
     
