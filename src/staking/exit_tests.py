@@ -117,3 +117,22 @@ def test_exit_events_fall_back_to_the_height_the_node_left_at():
         DBNodeExit(pubkey_bls=BLS, deregistration_height=None, exit_type="exit", liquidation_height=40, requested_unlock_height=12),
         DBNodeExit(pubkey_bls=BLS, deregistration_height=13, exit_type="deregister", liquidation_height=41),
     ]
+
+
+def test_the_exit_list_reaches_a_node_that_is_only_staged(tmp_path):
+    db, writer = new_db(tmp_path)
+    # No immutable height yet, or ever: the node's last staged list predates its unlock.
+    writer.write_nodes_to_staging_db(10, [node()], [])
+    writer.write_nodes_to_staging_db(11, [node()], [])
+
+    writer.write_exit_list_to_db(exit_events_from(
+        [{"type": "exit", "height": 13, "liquidation_height": 40, "info": {"bls_public_key": BLS, "requested_unlock_height": 12}}],
+        logging.getLogger(),
+    ))
+
+    with sqlite3.connect(db) as conn:
+        staged = conn.execute("SELECT requested_unlock_height FROM service_nodes_staging ORDER BY fetched_block_height").fetchall()
+    assert staged == [(12,), (12,)]
+    writer.write_nodes_to_main_db(11)
+    assert unlock_height_in_main(db) == 12
+

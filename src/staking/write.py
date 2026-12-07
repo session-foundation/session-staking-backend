@@ -361,6 +361,20 @@ class DBWriterStaking:
                 )
                 inserted_exit_rows = cursor.rowcount
 
+                # The staged lists are what the API serves until they reach the main table, and all it
+                # serves on a network with no immutable height: a node's last one may predate its unlock.
+                cursor.executemany(
+                    """
+                    UPDATE service_nodes_staging SET requested_unlock_height = ?
+                    WHERE pubkey_bls = ? AND requested_unlock_height = 0
+                    """,
+                    (
+                        (e.requested_unlock_height, e.pubkey_bls)
+                        for e in exit_list
+                        if e.requested_unlock_height
+                    )
+                )
+
                 self.log.perf.end("write_exit_list_to_db -> insert exit events")
                 self.log.debug(
                     "Inserted {} rows into exit events".format(inserted_exit_rows)

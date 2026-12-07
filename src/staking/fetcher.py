@@ -259,6 +259,8 @@ class App:
                     if (network.block_height - 1) > network_last_fetched_height:
                         self.time_keeper.add("net_update")
                         self.update_network_details_and_nodes(network)
+                        # After the node list: a node that left since the last one is in the exit list now.
+                        self.update_exit_list()
                         self.time_keeper.end("net_update")
 
                     self.log.perf.end("loop")
