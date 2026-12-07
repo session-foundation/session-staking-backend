@@ -731,7 +731,9 @@ def create_app(config: StakingAppConfig) -> App:
 
     @app.route("/network")
     def route_get_network_info():
-        return json_res({"network": app.cache.get("network_info_basic", getter=get_network_info_basic_uncached)})
+        # json_res adds the network info under the same key, which would replace this one.
+        return json_res({"network": app.cache.get("network_info_basic", getter=get_network_info_basic_uncached)},
+                        include_network_info=False)
 
     """
     //////////////////////////////////////////////////////////////
