@@ -450,7 +450,9 @@ class DBReaderStaking:
         with closing(sql_connect_in_read_mode(self.db_path)) as connection:
             with closing(connection.cursor()) as cursor:
                 cursor.execute("SELECT * FROM arbitrum_info ORDER BY block DESC LIMIT 1")
-                info = ArbitrumInfo(*cursor.fetchone())
+                # Only the polling fetcher writes it: none with the websocket listener.
+                row = cursor.fetchone()
+                info = ArbitrumInfo(*row) if row else None
 
                 self.log.debug("Arbitrum info: {}".format(info))
                 self.log.perf.end("get_arbitrum_info")
