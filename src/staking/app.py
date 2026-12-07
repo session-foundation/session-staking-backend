@@ -8,7 +8,7 @@ import flask
 import eth_utils
 from eth_typing import ChecksumAddress
 from uwsgidecorators import timer
-from werkzeug.exceptions import GatewayTimeout
+from werkzeug.exceptions import GatewayTimeout, HTTPException
 
 from .. import config as backend_config
 from .api_amounts import amounts_as_text
@@ -511,6 +511,9 @@ def create_app(config: StakingAppConfig) -> App:
         except GatewayTimeout as e:
             app.logger.error(f"Exception: {e}")
             return flask.abort(504)  # Gateway timeout
+        except HTTPException:
+            # The getter's own answer, such as a 404 for a node with no exit to sign.
+            raise
         except TimeoutError:
             return flask.abort(408)  # Request timeout
         except Exception as e:
@@ -723,12 +726,14 @@ def create_app(config: StakingAppConfig) -> App:
     def get_network_info_basic_uncached():
         network_info = app.db_reader.get_network_info()
         return {
-            "network_size": network_info.network_size,
+            "network_size": network_info.node_count,
         }
 
     @app.route("/network")
     def route_get_network_info():
-        return json_res({"network": app.cache.get("network_info_basic", getter=get_network_info_basic_uncached)})
+        # json_res adds the network info under the same key, which would replace this one.
+        return json_res({"network": app.cache.get("network_info_basic", getter=get_network_info_basic_uncached)},
+                        include_network_info=False)
 
     """
     //////////////////////////////////////////////////////////////
