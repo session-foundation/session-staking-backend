@@ -88,6 +88,7 @@ class App:
         validate_tokens(config.backend)
 
         self.arbitrum_updates_disabled = config.backend.ws_enabled
+        self.written_exit_events: list[DBNodeExit] | None = None
         if self.arbitrum_updates_disabled:
             self.log.warning(
                 "Arbitrum updates are disabled because ws_enabled is set to True, the separate websocket fetcher should be used instead")
@@ -260,7 +261,7 @@ class App:
                         self.time_keeper.add("net_update")
                         self.update_network_details_and_nodes(network)
                         # After the node list: a node that left since the last one is in the exit list now.
-                        self.update_exit_list()
+                        self.update_exit_list(only_if_changed=True)
                         self.time_keeper.end("net_update")
 
                     self.log.perf.end("loop")
@@ -520,7 +521,11 @@ class App:
             self.log.perf.end("update_service_node_list")
             return parsed_nodes, contributions, current_height, len(parsed_nodes), staked_by_token, active_node_count
 
-    def update_exit_list(self):
+    def update_exit_list(self, only_if_changed=False):
+        """
+        `only_if_changed` skips the write when the list is the one last written: the listener's
+        read-then-write transactions fail at once when a write lands between their read and write.
+        """
         self.log.perf.start("update_exit_list")
         self.log.info("Update exit list task start")
         exit_liquidation_list = self.rpc.bls_exit_liquidation_list().get()
@@ -532,7 +537,11 @@ class App:
         exit_events = exit_events_from(exit_liquidation_list, self.log)
 
         self.log.debug("Processed {} exit events".format(len(exit_events)))
+        if only_if_changed and exit_events == self.written_exit_events:
+            self.log.perf.end("update_exit_list")
+            return
         self.db_writer.write_exit_list_to_db(exit_events)
+        self.written_exit_events = exit_events
         self.log.info("Update exit list task finish")
         self.log.perf.end("update_exit_list")
 
