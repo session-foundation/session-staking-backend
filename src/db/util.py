@@ -39,7 +39,11 @@ def sql_connect_in_read_mode(db_path: str, **kwargs):
     if not db_path.endswith("?mode=ro"):
         db_path = db_path + "?mode=ro"
 
-    return sqlite3.connect(db_path, uri=True, **kwargs)
+    connection = sqlite3.connect(db_path, uri=True, **kwargs)
+    # One snapshot for every query on the connection: a reader that joins tables read one by one would
+    # otherwise see rows the fetcher wrote between its queries in some tables and not in others.
+    connection.execute("BEGIN")
+    return connection
 
 def sql_connect_in_write_mode(db_path: str): # Maybe dubious, but perhaps good for API symmetry, I'll defer to you
     return sqlite3.connect(db_path)
