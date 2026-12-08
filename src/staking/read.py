@@ -159,6 +159,9 @@ class DBReaderStaking:
     def get_nodes(self):
         self.log.perf.start("get_nodes")
         with closing(sql_connect_in_read_mode(self.db_path)) as connection:
+            # One snapshot for every query below: a node the fetcher writes meanwhile would otherwise show
+            # up in the contributions without its node.
+            connection.execute("BEGIN")
             with closing(connection.cursor()) as cursor:
                 parsed_nodes = {}
 
