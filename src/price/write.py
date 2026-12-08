@@ -6,7 +6,7 @@ from ..db.util import sql_connect_in_write_mode
 
 def write_prices_to_db(db_path: str, prices: list[PriceDB]):
     with closing(sql_connect_in_write_mode(db_path)) as connection:
-        connection.execute("BEGIN")
+        connection.execute("BEGIN IMMEDIATE")
         with closing(connection.cursor()) as cursor:
             cursor.executemany(
                 """

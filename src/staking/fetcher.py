@@ -523,8 +523,8 @@ class App:
 
     def update_exit_list(self, only_if_changed=False):
         """
-        `only_if_changed` skips the write when the list is the one last written: the listener's
-        read-then-write transactions fail at once when a write lands between their read and write.
+        `only_if_changed` skips the write when the list is the one last written, as it is on almost
+        every block.
         """
         self.log.perf.start("update_exit_list")
         self.log.info("Update exit list task start")

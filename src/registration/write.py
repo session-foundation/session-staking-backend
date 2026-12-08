@@ -12,7 +12,7 @@ class DBWriterRegistrations:
     def write_registration_to_db(self, registration):
         self.log.perf.start("write_registration_to_db")
         with closing(sqlite3.connect(self.db_path)) as connection:
-            connection.execute("BEGIN")
+            connection.execute("BEGIN IMMEDIATE")
             with closing(connection.cursor()) as cursor:
 
                 self.log.debug("Inserting {} registration".format(len(registration)))
