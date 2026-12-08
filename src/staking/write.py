@@ -37,7 +37,7 @@ class DBWriterStaking:
         self.log.perf.start("write_to_db")
 
         with closing(sql_connect_in_write_mode(self.db_path)) as connection:
-            connection.execute("BEGIN")
+            connection.execute("BEGIN IMMEDIATE")
             with closing(connection.cursor()) as cursor:
                 self.log.debug("Inserting {} service nodes".format(len(parsed_nodes)))
                 self.log.perf.start("write_nodes_to_staging_db -> insert nodes")
@@ -168,17 +168,19 @@ class DBWriterStaking:
     def write_nodes_to_main_db(self, immutable_height: int):
         """
         Gets all nodes from the staging db at or below the immutable_height and writes them to the main db then remove
-        those nodes from the staging db.
+        those nodes from the staging db. Every staged height is written, oldest first: the height a node was last
+        seen at is the only one with its final state, such as the unlock height of a node that then left.
         """
         self.log.perf.start("write_nodes_to_main_db")
         with closing(sql_connect_in_write_mode(self.db_path)) as connection:
-            connection.execute("BEGIN")
+            connection.execute("BEGIN IMMEDIATE")
             with closing(connection.cursor()) as cursor:
                 self.log.perf.start("write_nodes_to_main_db -> select nodes")
 
                 cursor.execute(
                     """
-                    SELECT * FROM service_nodes_staging WHERE fetched_block_height = ?
+                    SELECT * FROM service_nodes_staging WHERE fetched_block_height <= ?
+                    ORDER BY fetched_block_height ASC
                     """,
                     (immutable_height,),
                 )
@@ -256,7 +258,8 @@ class DBWriterStaking:
 
                 cursor.execute(
                     """
-                    SELECT * FROM service_nodes_contributions_staging WHERE fetched_block_height = ?
+                    SELECT * FROM service_nodes_contributions_staging WHERE fetched_block_height <= ?
+                    ORDER BY fetched_block_height ASC
                     """,
                     (immutable_height,),
                 )
@@ -332,7 +335,7 @@ class DBWriterStaking:
     def write_exit_list_to_db(self, exit_list: list[DBNodeExit]):
         self.log.perf.start("write_exit_list_to_db")
         with closing(sql_connect_in_write_mode(self.db_path)) as connection:
-            connection.execute("BEGIN")
+            connection.execute("BEGIN IMMEDIATE")
             with closing(connection.cursor()) as cursor:
                 self.log.debug("Updating nodes in main with {} exit events".format(len(exit_list)))
                 self.log.perf.start("write_exit_list_to_db -> insert exit events")
@@ -341,7 +344,8 @@ class DBWriterStaking:
                     UPDATE service_nodes_main SET
                         deregistration_height = ?,
                         exit_type = ?,
-                        liquidation_height = ?
+                        liquidation_height = ?,
+                        requested_unlock_height = COALESCE(?, requested_unlock_height)
                     WHERE pubkey_bls = ?
                     """,
                     (
@@ -349,12 +353,27 @@ class DBWriterStaking:
                             e.deregistration_height,
                             e.exit_type,
                             e.liquidation_height,
+                            e.requested_unlock_height,
                             e.pubkey_bls,
                         )
                         for e in exit_list
                     )
                 )
                 inserted_exit_rows = cursor.rowcount
+
+                # The staged lists are what the API serves until they reach the main table, and all it
+                # serves on a network with no immutable height: a node's last one may predate its unlock.
+                cursor.executemany(
+                    """
+                    UPDATE service_nodes_staging SET requested_unlock_height = ?
+                    WHERE pubkey_bls = ? AND requested_unlock_height = 0
+                    """,
+                    (
+                        (e.requested_unlock_height, e.pubkey_bls)
+                        for e in exit_list
+                        if e.requested_unlock_height
+                    )
+                )
 
                 self.log.perf.end("write_exit_list_to_db -> insert exit events")
                 self.log.debug(
@@ -426,7 +445,7 @@ class DBWriterStaking:
     def write_rewards_info_to_db(self, rewards_info: list[RewardsInfo]):
         self.log.perf.start("write_rewards_info_to_db")
         with closing(sql_connect_in_write_mode(self.db_path)) as connection:
-            connection.execute("BEGIN")
+            connection.execute("BEGIN IMMEDIATE")
             with closing(connection.cursor()) as cursor:
                 self.log.debug("Inserting {} rewards info".format(len(rewards_info)))
                 self.log.perf.start("write_rewards_info_to_db -> insert rewards info")
@@ -483,7 +502,7 @@ class DBWriterStaking:
     def update_daily_rolling_rewards(self, rewards_info: list[RewardsInfo], block: int, timestamp: int):
         self.log.perf.start("update_daily_rolling_rewards")
         with closing(sql_connect_in_write_mode(self.db_path)) as connection:
-            connection.execute("BEGIN")
+            connection.execute("BEGIN IMMEDIATE")
             with closing(connection.cursor()) as cursor:
                 self.log.debug("Deleting expired daily rolling rewards")
 
@@ -533,7 +552,7 @@ class DBWriterStaking:
     def write_update_rewards_claim_amounts(self, address: str, token: str, claimed_stakes: int, claimed_rewards: int):
         self.log.perf.start("write_update_rewards_claim_amounts")
         with closing(sql_connect_in_write_mode(self.db_path)) as connection:
-            connection.execute("BEGIN")
+            connection.execute("BEGIN IMMEDIATE")
             with closing(connection.cursor()) as cursor:
                 self.log.debug(f"Updating rewards claim amounts for {address} in {token}")
                 self.log.perf.start("write_update_rewards_claim_amounts -> update rewards claim amounts")
@@ -554,7 +573,7 @@ class DBWriterStaking:
     def write_reset_all_rewards_claim_amounts(self):
         self.log.perf.start("write_reset_all_rewards_claim_amounts")
         with closing(sql_connect_in_write_mode(self.db_path)) as connection:
-            connection.execute("BEGIN")
+            connection.execute("BEGIN IMMEDIATE")
             with closing(connection.cursor()) as cursor:
                 self.log.debug("Updating rewards claim amounts for all addresses")
                 self.log.perf.start("write_reset_all_rewards_claim_amounts -> update rewards claim amounts")
@@ -578,7 +597,7 @@ class DBWriterStaking:
             return
         self.log.perf.start("write_arbitrum_event_to_db")
         with closing(sql_connect_in_write_mode(self.db_path)) as connection:
-            connection.execute("BEGIN")
+            connection.execute("BEGIN IMMEDIATE")
             with closing(connection.cursor()) as cursor:
                 self.log.debug("Inserting event into arbitrum_events")
                 self.log.debug(event)
@@ -632,7 +651,7 @@ class DBWriterStaking:
         self.log.perf.start("write_arbitrum_events_to_db")
 
         with closing(sql_connect_in_write_mode(self.db_path)) as connection:
-            connection.execute("BEGIN")
+            connection.execute("BEGIN IMMEDIATE")
             with closing(connection.cursor()) as cursor:
                 self.log.debug("Inserting {} events into arbitrum_events".format(len(events)))
                 self.log.perf.start("write_arbitrum_events_to_db -> insert events")
@@ -677,7 +696,7 @@ class DBWriterStaking:
     def write_new_contribution_contract(self, address: str, operator_address: str, service_node_pubkey: str):
         self.log.perf.start("write_new_contribution_contract")
         with closing(sql_connect_in_write_mode(self.db_path)) as connection:
-            connection.execute("BEGIN")
+            connection.execute("BEGIN IMMEDIATE")
             with closing(connection.cursor()) as cursor:
                 self.log.debug(f"Inserting new contribution contract")
                 cursor.execute("""
@@ -695,7 +714,7 @@ class DBWriterStaking:
     def write_update_contribution_contract_status(self, address: str, status: int):
         self.log.perf.start("write_update_contribution_contract_status")
         with closing(sql_connect_in_write_mode(self.db_path)) as connection:
-            connection.execute("BEGIN")
+            connection.execute("BEGIN IMMEDIATE")
             with closing(connection.cursor()) as cursor:
                 self.log.debug(f"Updating contribution contract status to {status}")
                 cursor.execute(
@@ -711,7 +730,7 @@ class DBWriterStaking:
     def write_update_contribution_contract_manual_finalize(self, address: str, manual_finalize: bool):
         self.log.perf.start("write_update_contribution_contract_manual_finalize")
         with closing(sql_connect_in_write_mode(self.db_path)) as connection:
-            connection.execute("BEGIN")
+            connection.execute("BEGIN IMMEDIATE")
             with closing(connection.cursor()) as cursor:
                 self.log.debug(f"Updating contribution contract manual_finalize to {manual_finalize}")
                 cursor.execute(
@@ -727,7 +746,7 @@ class DBWriterStaking:
     def write_update_contribution_contract_fee(self, address: str, fee: int):
         self.log.perf.start("write_update_contribution_contract_fee")
         with closing(sql_connect_in_write_mode(self.db_path)) as connection:
-            connection.execute("BEGIN")
+            connection.execute("BEGIN IMMEDIATE")
             with closing(connection.cursor()) as cursor:
                 self.log.debug(f"Updating contribution contract fee to {fee}")
                 cursor.execute(
@@ -743,7 +762,7 @@ class DBWriterStaking:
     def write_update_contribution_contract_pubkeys(self, address: str, pubkey_bls: str, service_node_pubkey: str):
         self.log.perf.start("write_update_contribution_contract_pubkeys")
         with closing(sql_connect_in_write_mode(self.db_path)) as connection:
-            connection.execute("BEGIN")
+            connection.execute("BEGIN IMMEDIATE")
             with closing(connection.cursor()) as cursor:
                 self.log.debug(f"Updating contribution contract pubkeys")
                 cursor.execute(
@@ -763,7 +782,7 @@ class DBWriterStaking:
     def write_update_contribution_contract_contributor(self, contract_address: str, contributor):
         self.log.perf.start("write_update_contribution_contract_contributor")
         with closing(sql_connect_in_write_mode(self.db_path)) as connection:
-            connection.execute("BEGIN")
+            connection.execute("BEGIN IMMEDIATE")
             with closing(connection.cursor()) as cursor:
                 self.log.debug(f"Updating contribution contract contributor")
                 cursor.execute(
@@ -791,7 +810,7 @@ class DBWriterStaking:
     def write_delete_contribution_contract_contributor(self, contract_address: str, contributor_address: str):
         self.log.perf.start("write_delete_contribution_contract_contributor")
         with closing(sql_connect_in_write_mode(self.db_path)) as connection:
-            connection.execute("BEGIN")
+            connection.execute("BEGIN IMMEDIATE")
             with closing(connection.cursor()) as cursor:
                 self.log.debug(f"Deleting contribution contract contributor")
                 cursor.execute(
@@ -807,7 +826,7 @@ class DBWriterStaking:
     def write_delete_all_contribution_contract_contributors(self, contract_address: str):
         self.log.perf.start("write_delete_all_contribution_contract_contributors")
         with closing(sql_connect_in_write_mode(self.db_path)) as connection:
-            connection.execute("BEGIN")
+            connection.execute("BEGIN IMMEDIATE")
             with closing(connection.cursor()) as cursor:
                 self.log.debug(f"Deleting all contribution contract contributors")
                 cursor.execute(
@@ -825,7 +844,7 @@ class DBWriterStaking:
         self.log.perf.start("write_contribution_contracts_to_db")
 
         with closing(sql_connect_in_write_mode(self.db_path)) as connection:
-            connection.execute("BEGIN")
+            connection.execute("BEGIN IMMEDIATE")
             with closing(connection.cursor()) as cursor:
                 self.log.debug("Inserting {} contribution contracts".format(len(contracts)))
                 self.log.perf.start("write_contribution_contracts_to_db -> insert contracts")
@@ -934,7 +953,7 @@ class DBWriterStaking:
     def write_smart_contract_abis_to_db(self, abis: list[ABIData]):
         self.log.perf.start("write_smart_contract_abis_to_db")
         with closing(sql_connect_in_write_mode(self.db_path)) as connection:
-            connection.execute("BEGIN")
+            connection.execute("BEGIN IMMEDIATE")
             with closing(connection.cursor()) as cursor:
                 self.log.debug("Inserting {} smart contract abis".format(len(abis)))
                 self.log.perf.start("write_smart_contract_abis_to_db -> insert abis")
@@ -976,7 +995,7 @@ class DBWriterStaking:
     ):
         self.log.perf.start("write_smart_contract_details_to_db")
         with closing(sql_connect_in_write_mode(self.db_path)) as connection:
-            connection.execute("BEGIN")
+            connection.execute("BEGIN IMMEDIATE")
             with closing(connection.cursor()) as cursor:
                 self.log.debug("Inserting {} smart contract details".format(len(contracts)))
                 self.log.perf.start("write_smart_contract_details_to_db -> insert contracts")
@@ -1011,7 +1030,7 @@ class DBWriterStaking:
     def write_arbitrum_info_to_db(self, current_block, service_node_rewards_balance, reward_rate_pool_balance):
         self.log.perf.start("write_arbitrum_info_to_db")
         with closing(sql_connect_in_write_mode(self.db_path)) as connection:
-            connection.execute("BEGIN")
+            connection.execute("BEGIN IMMEDIATE")
             with closing(connection.cursor()) as cursor:
                 self.log.debug(
                     "Inserting arbitrum info: current block {}, service node rewards balance {}, reward rate pool balance {}".format(
@@ -1035,7 +1054,7 @@ class DBWriterStaking:
     def write_vesting_contracts(self, vesting_contracts: list[VestingContract]):
         self.log.perf.start("write_vesting_contracts")
         with closing(sql_connect_in_write_mode(self.db_path)) as connection:
-            connection.execute("BEGIN")
+            connection.execute("BEGIN IMMEDIATE")
             with closing(connection.cursor()) as cursor:
                 self.log.debug("Inserting {} vesting contracts".format(len(vesting_contracts)))
                 self.log.perf.start("write_vesting_contracts -> insert contracts")
@@ -1086,7 +1105,7 @@ class DBWriterStaking:
     def delete_all_vesting_contracts(self):
         self.log.perf.start("delete_all_vesting_contracts")
         with closing(sql_connect_in_write_mode(self.db_path)) as connection:
-            connection.execute("BEGIN")
+            connection.execute("BEGIN IMMEDIATE")
             with closing(connection.cursor()) as cursor:
                 cursor.execute("DELETE FROM vesting_contracts")
                 deleted_rows = cursor.rowcount
@@ -1099,7 +1118,7 @@ class DBWriterStaking:
     def write_update_vesting_contract_beneficiary(self, address: str, beneficiary: str):
         self.log.perf.start("write_update_vesting_contract_beneficiary")
         with closing(sql_connect_in_write_mode(self.db_path)) as connection:
-            connection.execute("BEGIN")
+            connection.execute("BEGIN IMMEDIATE")
             with closing(connection.cursor()) as cursor:
                 self.log.debug("Updating vesting contract {} beneficiary to {}".format(address, beneficiary))
                 self.log.perf.start("write_update_vesting_contract_beneficiary -> update beneficiary")
@@ -1124,7 +1143,7 @@ class DBWriterStaking:
     def delete_all_events(self):
         self.log.perf.start("delete_all_events")
         with closing(sql_connect_in_write_mode(self.db_path)) as connection:
-            connection.execute("BEGIN")
+            connection.execute("BEGIN IMMEDIATE")
             with closing(connection.cursor()) as cursor:
                 self.log.debug("Deleting all events from the db")
 
@@ -1142,7 +1161,7 @@ class DBWriterStaking:
     def delete_all_contrib_contracts_and_contributors(self):
         self.log.perf.start("delete_all_contrib_contracts_and_contributors")
         with closing(sql_connect_in_write_mode(self.db_path)) as connection:
-            connection.execute("BEGIN")
+            connection.execute("BEGIN IMMEDIATE")
             with closing(connection.cursor()) as cursor:
                 cursor.execute("""Delete from contribution_contracts_contributions""")
                 deleted_contributions_rows = cursor.rowcount
