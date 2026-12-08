@@ -1,10 +1,11 @@
 import logging
 import pathlib
 import sqlite3
+from unittest.mock import MagicMock
 
 from ..db.migrate import init_or_migrate_db
 from .dataclasses import DBNodeExit
-from .fetcher import exit_events_from
+from .fetcher import App, exit_events_from
 from .migrations import MIGRATIONS
 from .write import DBWriterStaking
 
@@ -136,3 +137,24 @@ def test_the_exit_list_reaches_a_node_that_is_only_staged(tmp_path):
     writer.write_nodes_to_main_db(11)
     assert unlock_height_in_main(db) == 12
 
+
+def test_the_exit_list_read_after_each_node_list_is_written_only_when_it_changed():
+    exit_list = [{"type": "exit", "height": 13, "liquidation_height": 40, "info": {"bls_public_key": BLS}}]
+    app = App.__new__(App)  # its constructor connects to oxend and the chain
+    app.log = MagicMock()
+    app.rpc = MagicMock()
+    app.rpc.bls_exit_liquidation_list.return_value.get.side_effect = lambda: exit_list
+    app.db_writer = MagicMock()
+    app.written_exit_events = None
+
+    app.update_exit_list(only_if_changed=True)
+    app.update_exit_list(only_if_changed=True)
+    assert app.db_writer.write_exit_list_to_db.call_count == 1
+
+    exit_list = exit_list + [{"type": "deregister", "height": 14, "liquidation_height": 41, "info": {"bls_public_key": "cc" * 64}}]
+    app.update_exit_list(only_if_changed=True)
+    assert app.db_writer.write_exit_list_to_db.call_count == 2
+
+    # After the immutable height moves, it fills in the rows just copied to the main table: always written.
+    app.update_exit_list()
+    assert app.db_writer.write_exit_list_to_db.call_count == 3
