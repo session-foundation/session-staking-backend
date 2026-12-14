@@ -292,8 +292,7 @@ def create_app(config: StakingAppConfig) -> App:
             address = eth_format(eth_wal)
             return json_res({"stakes": get_related_stakes_for_eth_address_cached(address),
                              "contracts": get_contribution_contracts_for_address_cached(address),
-                             "vesting": get_vesting_contracts_for_beneficiary_cached(address),
-                             "added_bls_keys": get_nodes_bls_keys_cached()})
+                             "vesting": get_vesting_contracts_for_beneficiary_cached(address)})
 
         except ValueError as e:
             app.logger.error(f"Exception: {e}")
@@ -376,11 +375,7 @@ def create_app(config: StakingAppConfig) -> App:
         if address:
             contracts = [contract for contract in contracts if contract.address.lower() == address]
 
-        # Filtered responses leave out added_bls_keys (~90 KB gzipped) but keep the key for schemas.
-        filtered = bool(statuses or address)
-        return json_res(
-            {"contracts": list(contracts), "added_bls_keys": {} if filtered else get_nodes_bls_keys_cached()}
-        )
+        return json_res({"contracts": list(contracts)})
 
     def get_contribution_contracts_for_sn_pubkey_uncached(sn_pubkey: bytes):
         cached_contracts = get_contribution_contracts_cached().values()
