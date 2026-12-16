@@ -21,7 +21,8 @@ from ..log import Log
 from ..oxen.rpc import ServiceNode, OxenRPC, NetworkInfo
 from ..util import format_seconds
 from ..log.time_keeper import TimeKeeper
-from ..util.parse import parse_bls_pubkey, eth_format, parse_amount
+from ..util.parse import eth_format, parse_amount
+from .contract_nodes import ContractIdLookup, NEW_NODE_EVENTS, contract_nodes_from_events
 from ..web3client.abi_manager import ABIManager
 from ..web3client.client import Web3Client
 from ..web3client.contracts.reward_rate_pool import RewardRatePoolInterface
@@ -183,7 +184,7 @@ class App:
             max_events=config.backend.max_time_keeper_events,
         )
 
-        self.contract_id_map = {}
+        self.contract_ids = ContractIdLookup()
 
         self.bootstrap()
 
@@ -412,17 +413,13 @@ class App:
             self.log.debug("Fetched {} service nodes".format(len(nodes)))
 
             new_seed_events = self.db_reader.get_arbitrum_events_by_name("NewSeededServiceNode")
-            new_sn_events = self.db_reader.get_arbitrum_events_by_names(["NewServiceNodeV2", "NewServiceNodeV3"])
+            new_sn_events = self.db_reader.get_arbitrum_events_by_names(NEW_NODE_EVENTS)
 
             if len(new_seed_events)== 0 and len(new_sn_events) == 0:
                 self.log.warning("No new service node events found, waiting for new events")
                 return parsed_nodes, contributions, current_height, len(parsed_nodes), staked_by_token, active_node_count
 
-            for event in new_seed_events:
-                self.contract_id_map[parse_bls_pubkey(event.args["blsPubkey"])] = event.args["serviceNodeID"]
-
-            for event in new_sn_events:
-                self.contract_id_map[parse_bls_pubkey(event.args["pubkey"])] = event.args["serviceNodeID"]
+            self.contract_ids.update(contract_nodes_from_events(new_seed_events, new_sn_events))
 
             for node in nodes:
                 pubkey_bls = None
@@ -431,7 +428,7 @@ class App:
                         active_node_count += 1
 
                     pubkey_bls = node.get("pubkey_bls")
-                    contract_id = self.contract_id_map.get(pubkey_bls)
+                    contract_id = self.contract_ids.get(node)
                     if contract_id is None:
                         continue
                     node["contract_id"] = contract_id
