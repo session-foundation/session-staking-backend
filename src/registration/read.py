@@ -4,6 +4,14 @@ from contextlib import closing
 from ..staking.dataclasses import Registration
 from ..log import Log
 
+SELECT_REGISTRATIONS = """
+    SELECT r.operator, r.pubkey_bls, r.pubkey_ed25519, r.sig_bls, r.sig_ed25519, r.timestamp,
+        b.pubkey_bls381, b.sig_bls381, b.sig_ed25519_v2
+    FROM registrations r
+    LEFT JOIN registrations_bls381 b USING (pubkey_bls, pubkey_ed25519)
+"""
+
+
 class DBReaderRegistrations:
     def __init__(self, db_path: str, log_level: int, perf: bool = False):
         self.db_path = db_path
@@ -14,9 +22,7 @@ class DBReaderRegistrations:
         with closing(sqlite3.connect(self.db_path)) as connection:
             with closing(connection.cursor()) as cursor:
                 cursor.execute(
-                    """
-                    SELECT * FROM registrations ORDER BY timestamp DESC
-                    """
+                    SELECT_REGISTRATIONS + "ORDER BY r.timestamp DESC"
                 )
                 registrations = [Registration(*registration) for registration in cursor.fetchall()]
                 self.log.debug("Registrations: {}".format(len(registrations)))
@@ -28,9 +34,7 @@ class DBReaderRegistrations:
         with closing(sqlite3.connect(self.db_path)) as connection:
             with closing(connection.cursor()) as cursor:
                 cursor.execute(
-                    """
-                    SELECT * FROM registrations WHERE operator = ? ORDER BY timestamp DESC
-                    """,
+                    SELECT_REGISTRATIONS + "WHERE r.operator = ? ORDER BY r.timestamp DESC",
                     (operator,),
                 )
                 registrations = [Registration(*registration) for registration in cursor.fetchall()]
@@ -43,9 +47,7 @@ class DBReaderRegistrations:
         with closing(sqlite3.connect(self.db_path)) as connection:
             with closing(connection.cursor()) as cursor:
                 cursor.execute(
-                    """
-                    SELECT * FROM registrations WHERE pubkey_ed25519 = ? ORDER BY timestamp DESC
-                    """,
+                    SELECT_REGISTRATIONS + "WHERE r.pubkey_ed25519 = ? ORDER BY r.timestamp DESC",
                     (pubkey,),
                 )
                 registrations = [Registration(*registration) for registration in cursor.fetchall()]

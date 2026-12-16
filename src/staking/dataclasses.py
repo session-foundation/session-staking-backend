@@ -260,6 +260,10 @@ class Registration:
     sig_bls: bytes
     sig_ed25519: bytes
     timestamp: float
+    # None for a registration from an oxend before its BLS12-381 release.
+    pubkey_bls381: bytes | None = None
+    sig_bls381: bytes | None = None
+    sig_ed25519_v2: bytes | None = None
 
     def __post_init__(self):
         self.operator = eth_format(self.operator)
@@ -267,4 +271,7 @@ class Registration:
         self.pubkey_ed25519 = self.pubkey_ed25519.hex()
         self.sig_bls = self.sig_bls.hex()
         self.sig_ed25519 = self.sig_ed25519.hex()
+        for field in ("pubkey_bls381", "sig_bls381", "sig_ed25519_v2"):
+            if getattr(self, field) is not None:
+                setattr(self, field, getattr(self, field).hex())
 
