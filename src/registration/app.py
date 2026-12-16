@@ -117,7 +117,8 @@ def create_app(config: RegistrationAppConfig) -> App:
             check_reg_keys_sigs(params)
         except ValueError as e:
             app.log.exception(e)
-            return json_response({"error": f"Invalid registration: {e}"})
+            # oxend's `register` tells the operator their registration was stored on any 200.
+            return json_response({"error": f"Invalid registration: {e}"}), 400
 
         app.db_writer.write_registration_to_db(params)
 

@@ -93,6 +93,7 @@ def test_one_missing_is_refused(db, missing):
     pubkey, fields = registration(SigningKey.generate())
     del fields[missing]
     r = client.post(f"/store/{pubkey.hex()}", data=fields)
+    assert r.status_code == 400
     assert "come together" in r.json["error"]
     assert stored(db, pubkey) == []
 
@@ -102,6 +103,7 @@ def test_a_v2_signature_of_another_key_is_refused(db):
     key = SigningKey.generate()
     pubkey, fields = registration(key, sig_ed25519_v2=key.sign(b"another key").signature.hex())
     r = client.post(f"/store/{pubkey.hex()}", data=fields)
+    assert r.status_code == 400
     assert "Ed25519 v2 signature is invalid" in r.json["error"]
     assert stored(db, pubkey) == []
 

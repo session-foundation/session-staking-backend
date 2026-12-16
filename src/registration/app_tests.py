@@ -23,7 +23,7 @@ def client():
 
 
 @pytest.mark.skip(reason="This is a utility function called by other tests")
-def test_rate_limit(client, endpoint, method, reset=True, rate_limit=60, rate_limit_period=60):
+def test_rate_limit(client, endpoint, method, reset=True, rate_limit=60, rate_limit_period=60, status=200):
     if reset:
         app.req_limiter.store = {}
         app.req_limiter.max_reqs_per_sec = rate_limit
@@ -33,7 +33,7 @@ def test_rate_limit(client, endpoint, method, reset=True, rate_limit=60, rate_li
 
     for _ in range(rate_limit):
         r = req_fn(endpoint)
-        assert r.status_code == 200, "Responds with 200 when rate limit is not exceeded"
+        assert r.status_code == status, "Answers as usual when rate limit is not exceeded"
 
     r = req_fn(endpoint)
     assert r.status_code == 429, "Responds with 429 when rate limit is exceeded"
@@ -44,7 +44,8 @@ def test_rate_limit_get(client):
 
 
 def test_rate_limit_post(client):
-    test_rate_limit(client, f"/store/0000000000000000000000000000000000000000000000000000000000000000", "post")
+    # A registration with no fields, refused.
+    test_rate_limit(client, f"/store/0000000000000000000000000000000000000000000000000000000000000000", "post", status=400)
 
 
 def test_rate_limit_resets(client):
