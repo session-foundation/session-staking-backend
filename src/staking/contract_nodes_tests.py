@@ -58,3 +58,11 @@ def test_a_node_whose_contract_ed25519_differs_is_still_found_by_its_bn254_key()
 
     assert ids.get({"service_node_pubkey": "ff" * 32, "pubkey_bls": f"{7:064x}{8:064x}"}) == 2
     assert ids.get({"service_node_pubkey": "ff" * 32, "pubkey_bls": None}) is None
+
+
+def test_a_node_that_registered_again_is_found_under_its_new_id_whatever_the_event_order():
+    again = event(serviceNodeID=20, pubkey=BLS381_WORDS, serviceNode={"serviceNodePubkey": ED_BN254})
+    ids = ContractIdLookup()
+    ids.update(contract_nodes_from_events([], [again, bn254_node()]))
+
+    assert ids.get({"service_node_pubkey": f"{ED_BN254:064x}"}) == 20

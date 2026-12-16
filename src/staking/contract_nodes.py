@@ -16,7 +16,7 @@ class ContractNode:
 
 def contract_nodes_from_events(seed_events, new_node_events) -> dict[int, ContractNode]:
     """Every node the rewards contract registered, by contract id, from its NewSeededServiceNode and
-    NewServiceNodeV2/V3 events (in block order, so a later registration of an id wins)."""
+    NewServiceNodeV2/V3 events."""
     nodes = {}
     for event in seed_events:
         sn_id = event.args["serviceNodeID"]
@@ -40,7 +40,8 @@ class ContractIdLookup:
         self.by_bls: dict[str, int] = {}
 
     def update(self, nodes: dict[int, ContractNode]):
-        for node in nodes.values():
+        # A node that re-registers gets a new, higher id, and events aren't stored in block order.
+        for node in sorted(nodes.values(), key=lambda n: n.contract_id):
             self.by_ed25519[node.ed25519] = node.contract_id
             if node.bls is not None:
                 self.by_bls[node.bls] = node.contract_id
