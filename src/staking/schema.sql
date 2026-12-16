@@ -18,7 +18,7 @@ CREATE TABLE service_nodes_staging (
     operator_fee INTEGER NOT NULL,
     payable BOOLEAN NOT NULL,
 --     portions_for_operator TEXT NOT NULL, -- too large to be an int
-    pubkey_bls BLOB NOT NULL,
+    pubkey_bls BLOB,
     pubkey_ed25519 BLOB NOT NULL,
 --     pubkey_x25519 BLOB NOT NULL,
     public_ip TEXT,
@@ -38,6 +38,7 @@ CREATE TABLE service_nodes_staging (
     swarm_id TEXT NOT NULL, -- too large to be an int
     total_contributed TEXT NOT NULL,
     staking_token TEXT,
+    pubkey_bls381 BLOB,
 
     PRIMARY KEY(contract_id, fetched_block_height)
 );
@@ -80,7 +81,7 @@ CREATE TABLE service_nodes_main (
     operator_fee INTEGER NOT NULL,
     payable BOOLEAN NOT NULL,
 --     portions_for_operator TEXT NOT NULL, -- too large to be an int
-    pubkey_bls BLOB NOT NULL,
+    pubkey_bls BLOB,
     pubkey_ed25519 BLOB NOT NULL,
 --     pubkey_x25519 BLOB NOT NULL,
     public_ip TEXT,
@@ -104,6 +105,7 @@ CREATE TABLE service_nodes_main (
     exit_type TEXT,
     liquidation_height INTEGER,
     staking_token TEXT,
+    pubkey_bls381 BLOB,
 
     PRIMARY KEY(contract_id)
 );

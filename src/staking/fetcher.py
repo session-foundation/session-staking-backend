@@ -52,18 +52,16 @@ def exit_events_from(exit_liquidation_list: list[dict], log) -> list[DBNodeExit]
     """The nodes oxend lists as having left, with how and when. A node that unlocked keeps its unlock height here."""
     exit_events = []
     for entry in exit_liquidation_list:
-        info = entry.get("info")
-        pubkey_bls = info.get("bls_public_key")
-        if pubkey_bls is None:
-            pubkey_bls = info.get("pubkey_bls")
-            if pubkey_bls is None:
-                log.warning(f"info.bls_public_key is None for bls_exit_liquidation_list entry: {entry}")
-                continue
+        info = entry.get("info") or {}
+        service_node_pubkey = entry.get("service_node_pubkey")
+        if service_node_pubkey is None:
+            log.warning(f"No service_node_pubkey in bls_exit_liquidation_list entry: {entry}")
+            continue
 
         exit_type = entry.get("type")
         exit_events.append(
             DBNodeExit(
-                pubkey_bls=pubkey_bls,
+                service_node_pubkey=service_node_pubkey,
                 deregistration_height=entry.get("height") if exit_type == "deregister" else None,
                 exit_type=exit_type,
                 liquidation_height=entry.get("liquidation_height"),

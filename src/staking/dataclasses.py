@@ -28,7 +28,7 @@ class DBNode:
     operator_address: str
     operator_fee: int
     payable: bool
-    pubkey_bls: str
+    pubkey_bls: str | None
     pubkey_ed25519: str
     public_ip: str | None
     pulse_votes: dict | None
@@ -47,6 +47,8 @@ class DBNode:
     swarm_id: str
     total_contributed: int
     staking_token: str
+    # The 96-byte form the rewards contract holds; None until oxend has a key for the node.
+    pubkey_bls381: str | None
 
     # Not in staging db, optional in main db
     deregistration_height: int | None
@@ -71,7 +73,7 @@ class DBNode:
 
 @dataclass
 class DBNodeExit:
-    pubkey_bls: str
+    service_node_pubkey: str
     deregistration_height: int | None
     exit_type: str
     liquidation_height: int
