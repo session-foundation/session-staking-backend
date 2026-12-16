@@ -113,28 +113,42 @@ def test_a_key_of_the_wrong_length_is_refused(db):
     assert stored(db, pubkey) == []
 
 
-def test_a_database_from_the_previous_release_is_migrated_and_still_reads_as_before(db):
-    # The previous release's schema: `registrations` alone, at user_version 0.
-    with open(SCHEMA) as file:
-        previous = file.read().split("-- The BLS12-381 keys")[0]
+# The table as the release before this one created it, at user_version 0.
+PREVIOUS_SCHEMA = """
+CREATE TABLE registrations (
+    operator BLOB NOT NULL,
+    pubkey_bls BLOB NOT NULL,
+    pubkey_ed25519 BLOB NOT NULL,
+    sig_bls BLOB NOT NULL,
+    sig_ed25519 BLOB NOT NULL,
+    timestamp FLOAT NOT NULL DEFAULT ((julianday('now') - 2440587.5)*86400.0),
+    PRIMARY KEY(pubkey_bls, pubkey_ed25519)
+);
+"""
+
+
+def test_a_database_from_the_previous_release_is_migrated_and_still_reads_by_its_six_columns(db):
     with sqlite3.connect(db) as conn:
-        conn.executescript(previous)
+        conn.executescript(PREVIOUS_SCHEMA)
         key = SigningKey.generate()
         pubkey = bytes(key.verify_key)
         conn.execute(
             "INSERT INTO registrations (operator, pubkey_bls, pubkey_ed25519, sig_bls, sig_ed25519)"
             " VALUES (?, ?, ?, ?, ?)",
-            (OPERATOR, bytes(64), pubkey, bytes(128), bytes(64)),
+            (OPERATOR, bytes(range(64)), pubkey, bytes(128), bytes(64)),
         )
     client = make_app(db).test_client()
     [reg] = stored(db, pubkey)
     assert reg.pubkey_bls381 is None
-    with sqlite3.connect(db) as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 1
-        # The previous release reads SELECT * into six fields: the table it reads keeps its columns.
-        assert len(conn.execute("SELECT * FROM registrations").fetchone()) == 6
 
     _, fields = registration(key)
     assert client.post(f"/store/{pubkey.hex()}", data=fields).json["success"]
     with sqlite3.connect(db) as conn:
-        assert len(conn.execute("SELECT * FROM registrations").fetchall()) == 2
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 1
+        # How the previous release reads it, once patched to name its columns.
+        rows = conn.execute(
+            "SELECT operator, pubkey_bls, pubkey_ed25519, sig_bls, sig_ed25519, timestamp FROM registrations"
+        ).fetchall()
+    assert len(rows) == 1 and rows[0][2] == pubkey
+    [reg] = stored(db, pubkey)
+    assert reg.pubkey_bls381 == fields["pubkey_bls381"]

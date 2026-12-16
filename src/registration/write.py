@@ -25,9 +25,12 @@ class DBWriterRegistrations:
                         pubkey_bls,
                         pubkey_ed25519,
                         sig_bls,
-                        sig_ed25519
+                        sig_ed25519,
+                        pubkey_bls381,
+                        sig_bls381,
+                        sig_ed25519_v2
                     )
-                    VALUES (?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         registration.get("operator"),
@@ -35,37 +38,13 @@ class DBWriterRegistrations:
                         registration.get("pubkey_ed25519"),
                         registration.get("sig_bls"),
                         registration.get("sig_ed25519"),
+                        registration.get("pubkey_bls381"),
+                        registration.get("sig_bls381"),
+                        registration.get("sig_ed25519_v2"),
                     ),
                 )
 
                 inserted_rows = cursor.rowcount
-
-                key = (registration.get("pubkey_bls"), registration.get("pubkey_ed25519"))
-                if registration.get("pubkey_bls381") is None:
-                    # The keys stored before were signed for the operator they came with.
-                    cursor.execute(
-                        "DELETE FROM registrations_bls381 WHERE pubkey_bls = ? AND pubkey_ed25519 = ?",
-                        key,
-                    )
-                else:
-                    cursor.execute(
-                        """
-                        INSERT OR REPLACE INTO registrations_bls381 (
-                            pubkey_bls,
-                            pubkey_ed25519,
-                            pubkey_bls381,
-                            sig_bls381,
-                            sig_ed25519_v2
-                        )
-                        VALUES (?, ?, ?, ?, ?)
-                        """,
-                        (
-                            *key,
-                            registration.get("pubkey_bls381"),
-                            registration.get("sig_bls381"),
-                            registration.get("sig_ed25519_v2"),
-                        ),
-                    )
 
                 self.log.perf.end("write_registration_to_db -> insert registration")
                 self.log.debug("Inserted {} rows into registration".format(inserted_rows))
