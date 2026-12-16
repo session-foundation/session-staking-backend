@@ -53,8 +53,12 @@ class App(FlaskApp):
             perf=config.enable_perf,
         )
         # The registration API owns this database; whichever app starts first brings it up to date.
+        # This one only reads it, so a newer one, from the other side of a blue/green switch, is fine.
         init_or_migrate_db(
-            config.sqlite_db_registrations, config.sqlite_schema_registrations, REGISTRATION_MIGRATIONS
+            config.sqlite_db_registrations,
+            config.sqlite_schema_registrations,
+            REGISTRATION_MIGRATIONS,
+            newer_ok=True,
         )
         self.db_reader_registrations = DBReaderRegistrations(
             db_path=config.sqlite_db_registrations,

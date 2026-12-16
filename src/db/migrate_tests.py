@@ -117,3 +117,12 @@ def test_the_schema_sets_the_journal_mode(tmp_path):
     with sqlite3.connect(db) as conn:
         assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
     assert columns(db) == ["a"]
+
+
+def test_newer_database_raises_unless_newer_ok(tmp_path, schema):
+    db = str(tmp_path / "db.db")
+    init_or_migrate_db(db, schema, [add_column("c"), add_column("d")])
+    with pytest.raises(RuntimeError, match="newer than this code"):
+        init_or_migrate_db(db, schema, [add_column("c")])
+    init_or_migrate_db(db, schema, [add_column("c")], newer_ok=True)
+    assert user_version(db) == 2
