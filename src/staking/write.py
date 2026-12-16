@@ -414,9 +414,10 @@ class DBWriterStaking:
                         total_staked,
                         version,
                         new_token_staking_requirement,
-                        new_token_total_staked
+                        new_token_total_staked,
+                        bls381_active
                         )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         1,
@@ -437,6 +438,7 @@ class DBWriterStaking:
                         network.version,
                         amount_to_db(network.new_token_staking_requirement),
                         amount_to_db(new_token_total_staked),
+                        network.bls381_active,
                     ),
                 )
                 connection.commit()

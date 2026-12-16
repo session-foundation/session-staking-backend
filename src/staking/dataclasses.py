@@ -132,8 +132,10 @@ class DBNetworkInfo:
     version: str
     new_token_staking_requirement: int | None
     new_token_total_staked: int | None
+    bls381_active: bool = False
 
     def __post_init__(self):
+        self.bls381_active = bool(self.bls381_active)
         _amounts_from_db(
             self,
             "min_operator_contribution",

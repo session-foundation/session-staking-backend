@@ -134,10 +134,15 @@ def _daily_rewards_per_token(conn: sqlite3.Connection):
     conn.execute("CREATE INDEX daily_rewards_info_timestamp_desc ON daily_rewards_info(timestamp DESC)")
 
 
+def _bls381_active(conn: sqlite3.Connection):
+    conn.execute("ALTER TABLE network_info ADD COLUMN bls381_active BOOLEAN NOT NULL DEFAULT 0")
+
+
 # Append only: a migration's position is its version number.
 MIGRATIONS = [
     _amounts_as_text,
     _staking_tokens,
     _rewards_per_token,
     _daily_rewards_per_token,
+    _bls381_active,
 ]

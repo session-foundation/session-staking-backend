@@ -145,7 +145,8 @@ CREATE TABLE network_info (
     total_staked TEXT NOT NULL,
     version TEXT NOT NULL,
     new_token_staking_requirement TEXT,
-    new_token_total_staked TEXT
+    new_token_total_staked TEXT,
+    bls381_active BOOLEAN NOT NULL DEFAULT 0
 );
 
 CREATE INDEX network_info_block_height_idx ON network_info(block_height DESC);

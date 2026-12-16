@@ -161,6 +161,13 @@ def create_app(config: StakingAppConfig) -> App:
     def get_network_info_cached():
         return app.cache.get("network_info", getter=get_network_info_uncached, ttl=1)
 
+    def bls381_active() -> bool:
+        """Whether oxend has confirmed the rewards contract's switch to BLS12-381: from then on the
+        contract takes only BLS12-381 signatures, so claims and exits are signed with oxend's
+        bls381_* requests (whose replies have their own fields: see oxend's RPC docs)."""
+        network_info, _ = get_network_info_cached()
+        return bool(network_info and network_info.get("bls381_active"))
+
     def get_contribution_contracts_for_address_cached(address: str):
         return app.cache.get(f"contribution_contracts-{address}", getter=get_related_contribution_contracts_for_eth_address_uncached, getter_args=address, ttl=1)
 
@@ -483,7 +490,10 @@ def create_app(config: StakingAppConfig) -> App:
         if ed25519_pubkey not in get_exitable_ed25519_keys_cached():
             return flask.abort(404, f"No exit available for {ed25519_pubkey.hex()}")
 
-        response = app.rpc.bls_exit_liquidation_request(ed25519_pubkey, liquidate).get()
+        if bls381_active():
+            response = app.rpc.bls381_exit_request(ed25519_pubkey, liquidate).get()
+        else:
+            response = app.rpc.bls_exit_liquidation_request(ed25519_pubkey, liquidate).get()
         if response is None:
             raise GatewayTimeout("Failed to get exit signature")
         if "status" in response:
@@ -546,7 +556,10 @@ def create_app(config: StakingAppConfig) -> App:
 
     def get_rewards_signature_uncached(eth_wal: str):
         address = eth_format(eth_wal)
-        response = app.rpc.bls_rewards_request(address).get()
+        if bls381_active():
+            response = app.rpc.bls381_rewards_request(address).get()
+        else:
+            response = app.rpc.bls_rewards_request(address).get()
         if response is None:
             raise TimeoutError("Failed to get rewards signature")
 
