@@ -141,8 +141,8 @@ def test_the_new_token_is_none_until_the_contract_has_one(new_token, new_require
     read = rewards_contract(
         stakingRequirement=SESH_REQUIREMENT,
         maxContributors=10,
-        newToken=new_token,
-        newTokenStakingRequirement=new_requirement,
+        foldToken=new_token,
+        foldStakingRequirement=new_requirement,
     ).staking_requirements()
 
     assert (read.staking_requirement, read.max_contributors) == (SESH_REQUIREMENT, 10)

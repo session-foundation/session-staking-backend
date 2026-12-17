@@ -20,9 +20,11 @@ from ..db.migrate import init_or_migrate_db
 from ..registration.migrations import MIGRATIONS as REGISTRATION_MIGRATIONS
 from ..registration.read import DBReaderRegistrations
 from ..util.flask_utils import FlaskApp, json_response, FlaskAppConfig
-from ..util.parse import Hex64Converter, EthConverter, eth_format, parse_bls_pubkey, parse_ed25519_pubkey
+from ..util.parse import Hex64Converter, EthConverter, eth_format
+from .contract_nodes import EXIT_EVENTS, NEW_NODE_EVENTS, contract_nodes_from_events
 from ..web3client.client import Web3Client
 from ..web3client.contracts_ws.service_node_contribution import ServiceNodeContribution
+from ..web3client.contracts_ws.service_node_contribution_factory import ServiceNodeContributionFactory
 
 
 @dataclass
@@ -91,14 +93,14 @@ class App(FlaskApp):
 
     def get_arbitrum_events(self):
         self.log.perf.start("get_arbitrum_sn_events")
-        missed_events = self.db_reader.get_arbitrum_events(from_block=self.arb_event_next_block, names=["NewServiceNodeV2", "NewServiceNodeV3", "ServiceNodeExitRequest", "ServiceNodeExit", "ServiceNodeLiquidated"])
+        missed_events = self.db_reader.get_arbitrum_events(from_block=self.arb_event_next_block, names=["NewServiceNodeV2", "NewServiceNodeV3", "ServiceNodeExitRequest", "ServiceNodeExitRequestV2", "ServiceNodeExit", "ServiceNodeExitV2", "ServiceNodeLiquidated", "ServiceNodeLiquidatedV2"])
         latest_block = self.arb_event_next_block - 1
 
         for event in missed_events:
             if event.block > latest_block:
                 latest_block = event.block
 
-            if event.name == "NewServiceNodeContributionContract":
+            if event.name.startswith("NewServiceNodeContributionContract"):
                 address = event.args.get("contributorContract")
                 if address:
                     self.contribution_contract_events.setdefault(address, []).append(event)
@@ -107,7 +109,7 @@ class App(FlaskApp):
                 if contract_id:
                     self.arbitrum_sn_events.setdefault(contract_id, []).append(event)
 
-        missed_contribution_contract_events = self.db_reader.get_arbitrum_events(from_block=self.arb_event_next_block, names=["NewServiceNodeContributionContract", *ServiceNodeContribution.event_names])
+        missed_contribution_contract_events = self.db_reader.get_arbitrum_events(from_block=self.arb_event_next_block, names=[*ServiceNodeContributionFactory.event_names, *ServiceNodeContribution.event_names])
         for event in missed_contribution_contract_events:
             if event.block > latest_block:
                 latest_block = event.block
@@ -159,6 +161,13 @@ def create_app(config: StakingAppConfig) -> App:
     def get_network_info_cached():
         return app.cache.get("network_info", getter=get_network_info_uncached, ttl=1)
 
+    def bls381_active() -> bool:
+        """Whether oxend has confirmed the rewards contract's switch to BLS12-381: from then on the
+        contract takes only BLS12-381 signatures, so claims and exits are signed with oxend's
+        bls381_* requests (whose replies have their own fields: see oxend's RPC docs)."""
+        network_info, _ = get_network_info_cached()
+        return bool(network_info and network_info.get("bls381_active"))
+
     def get_contribution_contracts_for_address_cached(address: str):
         return app.cache.get(f"contribution_contracts-{address}", getter=get_related_contribution_contracts_for_eth_address_uncached, getter_args=address, ttl=1)
 
@@ -207,30 +216,19 @@ def create_app(config: StakingAppConfig) -> App:
             "version_info": get_latest_node_version_info_cached(),
         })
 
+    def contract_nodes_and_exited():
+        exited = {event.args["serviceNodeID"] for event in app.db_reader.get_arbitrum_events_by_names(EXIT_EVENTS)}
+        nodes = contract_nodes_from_events(
+            app.db_reader.get_arbitrum_events_by_name("NewSeededServiceNode"),
+            app.db_reader.get_arbitrum_events_by_names(NEW_NODE_EVENTS))
+        return nodes, exited
+
     def get_contract_nodes_uncached():
-        events_exit = app.db_reader.get_arbitrum_events_by_name("ServiceNodeExit")
-        sn_ids_exited = set([event.args["serviceNodeID"] for event in events_exit])
-        new_seed_events = app.db_reader.get_arbitrum_events_by_name("NewSeededServiceNode")
-        new_sn_events = app.db_reader.get_arbitrum_events_by_names(["NewServiceNodeV2", "NewServiceNodeV3"])
-        node_dict = {}
-
-        for event in new_seed_events:
-            sn_id = event.args["serviceNodeID"]
-            node_dict[sn_id] = {
-                "bls": parse_bls_pubkey(event.args.get("blsPubkey")),
-                "ed25519": parse_ed25519_pubkey(event.args.get("ed25519Pubkey")),
-                "in": sn_id not in sn_ids_exited
-            }
-
-        for event in new_sn_events:
-            sn_id = event.args["serviceNodeID"]
-            node_dict[sn_id] = {
-                "bls": parse_bls_pubkey(event.args.get("pubkey")),
-                "ed25519": parse_ed25519_pubkey(event.args.get("serviceNode").get("serviceNodePubkey")),
-                "in": sn_id not in sn_ids_exited
-            }
-
-        return node_dict
+        nodes, exited = contract_nodes_and_exited()
+        return {
+            sn_id: {"bls": node.bls, "bls381": node.bls381, "ed25519": node.ed25519, "in": sn_id not in exited}
+            for sn_id, node in nodes.items()
+        }
 
     def get_contract_nodes_cached():
         return app.cache.get("contract_nodes", getter=get_contract_nodes_uncached)
@@ -241,22 +239,14 @@ def create_app(config: StakingAppConfig) -> App:
 
     # TODO: get rid of this
     def get_added_bls_keys():
-        events_exit = app.db_reader.get_arbitrum_events_by_name("ServiceNodeExit")
-        sn_ids_exited = set([event.args["serviceNodeID"] for event in events_exit])
-        new_seed_events = app.db_reader.get_arbitrum_events_by_name("NewSeededServiceNode")
-        new_sn_events = app.db_reader.get_arbitrum_events_by_names(["NewServiceNodeV2", "NewServiceNodeV3"])
-        contract_id_map = {}
-
-        for event in new_seed_events:
-            sn_id = event.args["serviceNodeID"]
-            if sn_id not in sn_ids_exited:
-                contract_id_map[parse_bls_pubkey(event.args["blsPubkey"])] = sn_id
-
-        for event in new_sn_events:
-            sn_id = event.args["serviceNodeID"]
-            if sn_id not in sn_ids_exited:
-                contract_id_map[parse_bls_pubkey(event.args["pubkey"])] = sn_id
-        return contract_id_map
+        """Contract ids of the nodes still in the contract, by BN254 key, and by BLS12-381 key for
+        the nodes registered with one."""
+        nodes, exited = contract_nodes_and_exited()
+        return {
+            key: sn_id
+            for sn_id, node in nodes.items() if sn_id not in exited
+            for key in (node.bls, node.bls381) if key is not None
+        }
 
 
     def get_nodes_bls_keys_cached():
@@ -302,7 +292,8 @@ def create_app(config: StakingAppConfig) -> App:
             address = eth_format(eth_wal)
             return json_res({"stakes": get_related_stakes_for_eth_address_cached(address),
                              "contracts": get_contribution_contracts_for_address_cached(address),
-                             "vesting": get_vesting_contracts_for_beneficiary_cached(address)})
+                             "vesting": get_vesting_contracts_for_beneficiary_cached(address),
+                             "added_bls_keys": get_nodes_bls_keys_cached()})
 
         except ValueError as e:
             app.logger.error(f"Exception: {e}")
@@ -385,7 +376,11 @@ def create_app(config: StakingAppConfig) -> App:
         if address:
             contracts = [contract for contract in contracts if contract.address.lower() == address]
 
-        return json_res({"contracts": list(contracts)})
+        # Filtered responses leave out added_bls_keys (~90 KB gzipped) but keep the key for schemas.
+        filtered = bool(statuses or address)
+        return json_res(
+            {"contracts": list(contracts), "added_bls_keys": {} if filtered else get_nodes_bls_keys_cached()}
+        )
 
     def get_contribution_contracts_for_sn_pubkey_uncached(sn_pubkey: bytes):
         cached_contracts = get_contribution_contracts_cached().values()
@@ -500,7 +495,10 @@ def create_app(config: StakingAppConfig) -> App:
         if ed25519_pubkey not in get_exitable_ed25519_keys_cached():
             return flask.abort(404, f"No exit available for {ed25519_pubkey.hex()}")
 
-        response = app.rpc.bls_exit_liquidation_request(ed25519_pubkey, liquidate).get()
+        if bls381_active():
+            response = app.rpc.bls381_exit_request(ed25519_pubkey, liquidate).get()
+        else:
+            response = app.rpc.bls_exit_liquidation_request(ed25519_pubkey, liquidate).get()
         if response is None:
             raise GatewayTimeout("Failed to get exit signature")
         if "status" in response:
@@ -563,7 +561,10 @@ def create_app(config: StakingAppConfig) -> App:
 
     def get_rewards_signature_uncached(eth_wal: str):
         address = eth_format(eth_wal)
-        response = app.rpc.bls_rewards_request(address).get()
+        if bls381_active():
+            response = app.rpc.bls381_rewards_request(address).get()
+        else:
+            response = app.rpc.bls_rewards_request(address).get()
         if response is None:
             raise TimeoutError("Failed to get rewards signature")
 

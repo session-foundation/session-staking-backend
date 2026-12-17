@@ -60,7 +60,7 @@ class ServiceNodeRewards(ContractWS):
         match event.event:
             case "RewardsClaimed":
                 return event.args.recipientAddress
-            case "StakingRequirementUpdated" | "NewTokenStakingRequirementUpdated":
+            case "StakingRequirementUpdated" | "FoldStakingRequirementUpdated":
                 return event.args.newRequirement
             case "ClaimThresholdUpdated":
                 return event.args.newThreshold
@@ -70,6 +70,8 @@ class ServiceNodeRewards(ContractWS):
                 return event.args.liquidatorRatio
             case "BLSNonSignerThresholdMaxUpdated":
                 return event.args.newMax
+            case "BLS381Activated":
+                return event.args.totalNodes
             case _:
                 return event.args.serviceNodeID
 
@@ -92,11 +94,15 @@ class ServiceNodeRewards(ContractWS):
             "NewServiceNodeV2",
             "NewServiceNodeV3",
             "ServiceNodeExitRequest",
+            "ServiceNodeExitRequestV2",
             "ServiceNodeExit",
+            "ServiceNodeExitV2",
             "ServiceNodeLiquidated",
+            "ServiceNodeLiquidatedV2",
             "RewardsClaimed",
             "StakingRequirementUpdated",
-            "NewTokenStakingRequirementUpdated",
+            "FoldStakingRequirementUpdated",
+            "BLS381Activated",
             "ClaimThresholdUpdated",
             "ClaimCycleUpdated",
             "LiquidationRatiosUpdated",

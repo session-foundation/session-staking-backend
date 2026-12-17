@@ -56,6 +56,43 @@
       ],
       "name": "RewardsClaimed",
       "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "uint64",
+          "name": "serviceNodeID",
+          "type": "uint64"
+        },
+        {
+          "components": [
+            {
+              "internalType": "uint256",
+              "name": "X",
+              "type": "uint256"
+            },
+            {
+              "internalType": "uint256",
+              "name": "Y",
+              "type": "uint256"
+            }
+          ],
+          "indexed": false,
+          "internalType": "struct BN256G1.G1Point",
+          "name": "blsPubkey",
+          "type": "tuple"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "ed25519Pubkey",
+          "type": "uint256"
+        }
+      ],
+      "name": "NewSeededServiceNode",
+      "type": "event"
     }
   ],
   "RewardRatePool": [
@@ -70,6 +107,66 @@
         }
       ],
       "name": "FundsReleased",
+      "type": "event"
+    }
+  ],
+  "ServiceNodeContributionFactory": [
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "contributorContract",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "serviceNodePubkey",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "address",
+          "name": "operator",
+          "type": "address"
+        }
+      ],
+      "name": "NewServiceNodeContributionContract",
+      "type": "event"
+    }
+  ],
+  "ServiceNodeContribution": [
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "components": [
+            {
+              "internalType": "uint256",
+              "name": "X",
+              "type": "uint256"
+            },
+            {
+              "internalType": "uint256",
+              "name": "Y",
+              "type": "uint256"
+            }
+          ],
+          "indexed": false,
+          "internalType": "struct BN256G1.G1Point",
+          "name": "newBLSPubkey",
+          "type": "tuple"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "newEd25519Pubkey",
+          "type": "uint256"
+        }
+      ],
+      "name": "UpdatePubkeys",
       "type": "event"
     }
   ]

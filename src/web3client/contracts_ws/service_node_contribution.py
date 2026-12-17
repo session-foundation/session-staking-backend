@@ -8,7 +8,7 @@ from web3.types import EventData
 
 from src.staking.read import DBReaderStaking
 from src.staking.write import DBWriterStaking
-from src.util.parse import parse_ed25519_pubkey, parse_bls_pubkey
+from src.util.parse import parse_ed25519_pubkey, parse_event_bls_pubkeys
 from src.web3client.contracts_ws.contract_ws import ContractWS
 from src.web3client.contracts_ws.contract_utils import queue_past_events_for_scanning, create_processed_event
 from src.web3client.event_queue_manager import EventQueueManager
@@ -57,7 +57,8 @@ class ContributionContract:
             self.log.warning(f"No new Ed25519 pubkey found for {self.address}")
             return
 
-        pubkey_bls = parse_bls_pubkey(new_bls_pubkey)
+        # The column holds BN254 keys: a node of the BLS12-381 contracts is known by its Ed25519 key.
+        pubkey_bls, _ = parse_event_bls_pubkeys(new_bls_pubkey)
         service_node_pubkey = parse_ed25519_pubkey(new_ed25519_pubkey)
         self.db_writer.write_update_contribution_contract_pubkeys(self.address, pubkey_bls, service_node_pubkey)
 
@@ -134,7 +135,7 @@ class ContributionContract:
             case "UpdateFee":
                 return self.update_fee(event.args.get("newFee"))
 
-            case "UpdatePubkeys":
+            case "UpdatePubkeys" | "UpdatePubkeysV2":
                 return self.update_pubkeys(event.args.get("newBLSPubkey"), event.args.get("newEd25519Pubkey"))
 
             case "UpdateReservedContributors":
@@ -166,6 +167,7 @@ class ServiceNodeContribution(ContractWS):
         "UpdateManualFinalize",
         "UpdateFee",
         "UpdatePubkeys",
+        "UpdatePubkeysV2",
         "UpdateReservedContributors",
         "Reset",
         "RefundedNotGrandfathered",

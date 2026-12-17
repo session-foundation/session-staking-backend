@@ -113,15 +113,15 @@ def test_each_claim_version_decodes_and_counts_against_its_token(tmp_path):
     assert [e.args.get("token") for e in claims] == [None, SESH, FOLD]
 
 
-def test_a_new_token_requirement_update_is_stored_under_its_amount(tmp_path):
+def test_a_fold_requirement_update_is_stored_under_its_amount(tmp_path):
     db = str(tmp_path / "db.db")
     init_or_migrate_db(db, "src/staking/schema.sql", MIGRATIONS)
     snr = rewards(db)
     abis = {event().topic: event._get_event_abi() for event in snr.get_events(ADDRESS)}
     requirement = 16_000 * 10**18
-    log = raw_log([HexBytes(keccak(text="NewTokenStakingRequirementUpdated(uint256)"))], requirement, 1)
+    log = raw_log([HexBytes(keccak(text="FoldStakingRequirementUpdated(uint256)"))], requirement, 1)
 
     asyncio.run(snr.handle_event(get_event_data(AsyncWeb3().codec, abis[log["topics"][0].to_0x_hex()], log)))
 
-    (stored,) = snr.db_reader.get_arbitrum_events_by_names(["NewTokenStakingRequirementUpdated"])
+    (stored,) = snr.db_reader.get_arbitrum_events_by_names(["FoldStakingRequirementUpdated"])
     assert (stored.main_arg, stored.args["newRequirement"]) == (str(requirement), requirement)
