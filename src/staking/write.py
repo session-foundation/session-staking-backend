@@ -392,7 +392,7 @@ class DBWriterStaking:
             node_count: int,
             total_staked: int,
             active_node_count: int,
-            new_token_total_staked: int | None = None,
+            fold_total_staked: int | None = None,
     ):
         self.log.perf.start("write_network_info_to_db")
         with closing(sql_connect_in_write_mode(self.db_path)) as connection:
@@ -416,8 +416,8 @@ class DBWriterStaking:
                         staking_requirement,
                         total_staked,
                         version,
-                        new_token_staking_requirement,
-                        new_token_total_staked,
+                        fold_staking_requirement,
+                        fold_total_staked,
                         bls381_active
                         )
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -439,8 +439,8 @@ class DBWriterStaking:
                         amount_to_db(network.staking_requirement),
                         amount_to_db(total_staked),
                         network.version,
-                        amount_to_db(network.new_token_staking_requirement),
-                        amount_to_db(new_token_total_staked),
+                        amount_to_db(network.fold_staking_requirement),
+                        amount_to_db(fold_total_staked),
                         network.bls381_active,
                     ),
                 )

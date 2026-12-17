@@ -146,8 +146,8 @@ CREATE TABLE network_info (
     staking_requirement TEXT NOT NULL,
     total_staked TEXT NOT NULL,
     version TEXT NOT NULL,
-    new_token_staking_requirement TEXT,
-    new_token_total_staked TEXT,
+    fold_staking_requirement TEXT,
+    fold_total_staked TEXT,
     bls381_active BOOLEAN NOT NULL DEFAULT 0
 );
 

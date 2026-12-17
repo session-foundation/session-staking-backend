@@ -172,6 +172,12 @@ def _rebuild(conn: sqlite3.Connection, table: str, change_create_sql):
         conn.execute(sql)
 
 
+def _fold_names(conn: sqlite3.Connection):
+    for old, new in (("new_token_staking_requirement", "fold_staking_requirement"),
+                     ("new_token_total_staked", "fold_total_staked")):
+        conn.execute(f"ALTER TABLE network_info RENAME COLUMN {old} TO {new}")
+
+
 # Append only: a migration's position is its version number.
 MIGRATIONS = [
     _amounts_as_text,
@@ -179,4 +185,5 @@ MIGRATIONS = [
     _rewards_per_token,
     _daily_rewards_per_token,
     _bls381,
+    _fold_names,
 ]

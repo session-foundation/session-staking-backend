@@ -715,7 +715,7 @@ def create_app(config: StakingAppConfig) -> App:
 
         return {
             "staking_requirement": staking_requirement,
-            "new_token_staking_requirement": net_info.get("new_token_staking_requirement"),
+            "fold_staking_requirement": net_info.get("fold_staking_requirement"),
             "staking_reward_pool": arb_info.balance_reward_rate_pool,
             "contract_address": contract_address,
         }
