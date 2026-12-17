@@ -16,6 +16,8 @@ from .contract_filters import parse_contract_address, parse_contract_statuses
 from .dataclasses import ArbitrumInfo, RewardsInfo, DailyRewardInfoNode
 from .read import DBReaderStaking
 from ..oxen.rpc import OxenRPC
+from ..db.migrate import init_or_migrate_db
+from ..registration.migrations import MIGRATIONS as REGISTRATION_MIGRATIONS
 from ..registration.read import DBReaderRegistrations
 from ..util.flask_utils import FlaskApp, json_response, FlaskAppConfig
 from ..util.parse import Hex64Converter, EthConverter, eth_format, parse_bls_pubkey, parse_ed25519_pubkey
@@ -49,6 +51,14 @@ class App(FlaskApp):
             db_path=config.sqlite_db,
             log_level=config.log_level,
             perf=config.enable_perf,
+        )
+        # The registration API owns this database; whichever app starts first brings it up to date.
+        # This one only reads it, so a newer one, from the other side of a blue/green switch, is fine.
+        init_or_migrate_db(
+            config.sqlite_db_registrations,
+            config.sqlite_schema_registrations,
+            REGISTRATION_MIGRATIONS,
+            newer_ok=True,
         )
         self.db_reader_registrations = DBReaderRegistrations(
             db_path=config.sqlite_db_registrations,
@@ -670,6 +680,10 @@ def create_app(config: StakingAppConfig) -> App:
         - "sig_ed25519": the SN pubkey signed registration signature.
         - "sig_bls": the SN BLS pubkey signed registration signature.
         - "timestamp": the unix timestamp when this registration was received (or last updated)
+        - "pubkey_bls381": the SN BLS12-381 pubkey, uncompressed (96 bytes), in hex; null from an
+          oxend before its BLS12-381 release, as are the next two.
+        - "sig_bls381": the BLS12-381 proof of possession (192 bytes), for this operator.
+        - "sig_ed25519_v2": the SN pubkey's signature of itself followed by "pubkey_bls381".
 
         Returns the JSON response with the 'registrations' for the given 'sn_pubkey'.
         """

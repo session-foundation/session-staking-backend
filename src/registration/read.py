@@ -4,9 +4,11 @@ from contextlib import closing
 from ..staking.dataclasses import Registration
 from ..log import Log
 
-# Named, not *: Registration takes these six in this order, and a later release adds columns.
+# Named, not *: Registration takes these in this order, and a later release may add columns.
 SELECT_REGISTRATIONS = """
-    SELECT operator, pubkey_bls, pubkey_ed25519, sig_bls, sig_ed25519, timestamp FROM registrations
+    SELECT operator, pubkey_bls, pubkey_ed25519, sig_bls, sig_ed25519, timestamp,
+        pubkey_bls381, sig_bls381, sig_ed25519_v2
+    FROM registrations
 """
 
 

@@ -3,6 +3,10 @@ import nacl.bindings as sodium
 from nacl.signing import VerifyKey
 
 
+# Sent by oxend's BLS12-381 release, all three or none.
+BLS381_FIELDS = ("pubkey_bls381", "sig_bls381", "sig_ed25519_v2")
+
+
 class SNSignatureValidationError(ValueError):
     pass
 
@@ -26,6 +30,17 @@ def check_reg_keys_sigs(params):
         VerifyKey(params["pubkey_ed25519"]).verify(signed, params["sig_ed25519"])
     except nacl.exceptions.BadSignatureError:
         raise SNSignatureValidationError("Ed25519 signature is invalid")
+
+    bls381 = [params.get(k) for k in BLS381_FIELDS]
+    if any(v is not None for v in bls381):
+        if any(v is None for v in bls381):
+            raise SNSignatureValidationError(f"{', '.join(BLS381_FIELDS)} come together")
+        try:
+            VerifyKey(params["pubkey_ed25519"]).verify(
+                params["pubkey_ed25519"] + params["pubkey_bls381"], params["sig_ed25519_v2"]
+            )
+        except nacl.exceptions.BadSignatureError:
+            raise SNSignatureValidationError("Ed25519 v2 signature is invalid")
 
     # FIXME: BLS verification of pubkey_bls on signed
     if False:

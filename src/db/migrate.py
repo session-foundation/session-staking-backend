@@ -9,16 +9,19 @@ from typing import Callable
 Migration = Callable[[sqlite3.Connection], None]
 
 
-def init_or_migrate_db(db_path: str, schema_path: str, migrations: list[Migration]):
+def init_or_migrate_db(db_path: str, schema_path: str, migrations: list[Migration], newer_ok: bool = False):
     """
     Creates the database from `schema_path` if it has no tables, otherwise applies the migrations it
     hasn't had yet. `PRAGMA user_version` holds how many migrations a database has had; the schema
     file is always the latest version, so a new database starts at `len(migrations)`.
+
+    A database newer than `migrations` raises, unless `newer_ok`: for a process that only reads it,
+    which a later release's migrations keep readable.
     """
     assert db_path is not None and len(db_path) > 0
     assert schema_path is not None and len(schema_path) > 0
     with _startup_lock(db_path):
-        _init_or_migrate(db_path, schema_path, migrations)
+        _init_or_migrate(db_path, schema_path, migrations, newer_ok)
 
 
 @contextmanager
@@ -37,7 +40,7 @@ def _startup_lock(db_path: str):
         os.close(fd)
 
 
-def _init_or_migrate(db_path: str, schema_path: str, migrations: list[Migration]):
+def _init_or_migrate(db_path: str, schema_path: str, migrations: list[Migration], newer_ok: bool):
     latest = len(migrations)
 
     # One transaction: a failed migration rolls back every step before it.
@@ -62,6 +65,9 @@ def _init_or_migrate(db_path: str, schema_path: str, migrations: list[Migration]
         version = conn.execute("PRAGMA user_version").fetchone()[0]
         if version > latest:
             conn.execute("ROLLBACK")
+            if newer_ok:
+                logging.warning(f"Database {db_path} is at version {version}, newer than this code's {latest}")
+                return
             raise RuntimeError(
                 f"Database {db_path} is at version {version}, newer than this code's {latest}"
             )

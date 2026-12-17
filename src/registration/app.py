@@ -3,7 +3,8 @@ from dataclasses import dataclass
 import eth_utils
 
 from ..util.flask_utils import FlaskApp, json_response, FlaskAppConfig
-from ..db.util import is_db_initialized, init_db
+from ..db.migrate import init_or_migrate_db
+from ..registration.migrations import MIGRATIONS
 from ..registration.read import DBReaderRegistrations
 from ..registration.validation import check_reg_keys_sigs
 from ..registration.write import DBWriterRegistrations
@@ -29,15 +30,7 @@ class App(FlaskApp):
     def __init__(self, config: RegistrationAppConfig):
         super().__init__(config)
 
-        if not is_db_initialized(config.sqlite_db):
-            self.log.info(
-                "Initializing database {} with schema {}".format(
-                    config.sqlite_db, config.sqlite_schema
-                )
-            )
-            init_db(
-                config.sqlite_db, config.sqlite_schema
-            )
+        init_or_migrate_db(config.sqlite_db, config.sqlite_schema, MIGRATIONS)
 
         self.db_reader = DBReaderRegistrations(
             db_path=config.sqlite_db,
@@ -89,6 +82,11 @@ def create_app(config: RegistrationAppConfig) -> App:
         broadcast as part of the registration process already, and are constructed in such a way that
         only the operator wallet can submit a registration using them.
 
+        oxend's BLS12-381 release also sends `pubkey_bls381` (uncompressed, 96 bytes), `sig_bls381`
+        (its proof of possession for `operator`) and `sig_ed25519_v2` (the SN pubkey's signature of
+        itself followed by `pubkey_bls381`): all three or none, as the contract's BLS12-381
+        registration needs them.
+
         This works for both solo registrations and multi-registrations: for the latter, a contract
         address is passed in the "c" parameter.
 
@@ -108,6 +106,9 @@ def create_app(config: RegistrationAppConfig) -> App:
                     "sig_ed25519": byte_decoder(64),
                     "sig_bls": byte_decoder(128),
                     "operator": raw_eth_addr,
+                    "-pubkey_bls381": byte_decoder(96),
+                    "-sig_bls381": byte_decoder(192),
+                    "-sig_ed25519_v2": byte_decoder(64),
                 }
             )
 
@@ -116,7 +117,8 @@ def create_app(config: RegistrationAppConfig) -> App:
             check_reg_keys_sigs(params)
         except ValueError as e:
             app.log.exception(e)
-            return json_response({"error": f"Invalid registration: {e}"})
+            # oxend's `register` tells the operator their registration was stored on any 200.
+            return json_response({"error": f"Invalid registration: {e}"}), 400
 
         app.db_writer.write_registration_to_db(params)
 

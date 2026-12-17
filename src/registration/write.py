@@ -25,9 +25,12 @@ class DBWriterRegistrations:
                         pubkey_bls,
                         pubkey_ed25519,
                         sig_bls,
-                        sig_ed25519
+                        sig_ed25519,
+                        pubkey_bls381,
+                        sig_bls381,
+                        sig_ed25519_v2
                     )
-                    VALUES (?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         registration.get("operator"),
@@ -35,6 +38,9 @@ class DBWriterRegistrations:
                         registration.get("pubkey_ed25519"),
                         registration.get("sig_bls"),
                         registration.get("sig_ed25519"),
+                        registration.get("pubkey_bls381"),
+                        registration.get("sig_bls381"),
+                        registration.get("sig_ed25519_v2"),
                     ),
                 )
 
