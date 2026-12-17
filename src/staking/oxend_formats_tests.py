@@ -7,6 +7,7 @@ import pytest
 from .. import config
 from ..db.migrate import init_or_migrate_db
 from ..log import Log
+from .contract_nodes import ContractIdLookup
 from ..util.parse import parse_amount
 from .fetcher import App, rewards_by_token
 from .migrations import MIGRATIONS
@@ -93,7 +94,11 @@ class FakeReader:
 
 
 def new_sn_event(bls_x: int, contract_id: int):
-    return SimpleNamespace(args={"pubkey": {"X": bls_x, "Y": 1}, "serviceNodeID": contract_id}, block=10)
+    return SimpleNamespace(args={
+        "pubkey": {"X": bls_x, "Y": 1},
+        "serviceNode": {"serviceNodePubkey": bls_x},
+        "serviceNodeID": contract_id,
+    }, block=10)
 
 
 @pytest.fixture
@@ -106,7 +111,7 @@ def fetcher(rpc, events=()):
     app.log = Log("fetcher_tests", logging.INFO).logger
     app.rpc = rpc
     app.db_reader = FakeReader(list(events))
-    app.contract_id_map = {}
+    app.contract_ids = ContractIdLookup()
     return app
 
 

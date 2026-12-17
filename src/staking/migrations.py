@@ -134,10 +134,56 @@ def _daily_rewards_per_token(conn: sqlite3.Connection):
     conn.execute("CREATE INDEX daily_rewards_info_timestamp_desc ON daily_rewards_info(timestamp DESC)")
 
 
+def _bls381(conn: sqlite3.Connection):
+    conn.execute("ALTER TABLE network_info ADD COLUMN bls381_active BOOLEAN NOT NULL DEFAULT 0")
+    # oxend omits pubkey_bls for a node registered with a BLS12-381 key.
+    for table in ("service_nodes_staging", "service_nodes_main"):
+        _rebuild(conn, table, lambda sql: _replace_once(sql, r"^(\s*pubkey_bls\s+BLOB) NOT NULL\b", r"\1"))
+        # Last in staging: write_nodes_to_main_db copies its rows by position.
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN pubkey_bls381 BLOB")
+
+
+def _replace_once(sql: str, pattern: str, replacement: str) -> str:
+    new_sql, count = re.subn(pattern, replacement, sql, flags=re.MULTILINE)
+    assert count == 1, f"{pattern} not found once in {sql}"
+    return new_sql
+
+
+def _rebuild(conn: sqlite3.Connection, table: str, change_create_sql):
+    """Rebuilds a table from its CREATE statement as `change_create_sql` changes it, keeping its rows
+    and indexes: SQLite can't change a column's constraints in place."""
+    (create_sql,) = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)
+    ).fetchone()
+    index_sqls = [
+        sql
+        for (sql,) in conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL", (table,)
+        )
+    ]
+    new_sql = _replace_once(change_create_sql(create_sql), rf"^CREATE TABLE \"?{table}\"?(?=\s*\()",
+                            f"CREATE TABLE {table}_new")
+    names = ", ".join(row[1] for row in conn.execute(f"PRAGMA table_info({table})"))
+    conn.execute(new_sql)
+    conn.execute(f"INSERT INTO {table}_new ({names}) SELECT {names} FROM {table}")
+    conn.execute(f"DROP TABLE {table}")
+    conn.execute(f"ALTER TABLE {table}_new RENAME TO {table}")
+    for sql in index_sqls:
+        conn.execute(sql)
+
+
+def _fold_names(conn: sqlite3.Connection):
+    for old, new in (("new_token_staking_requirement", "fold_staking_requirement"),
+                     ("new_token_total_staked", "fold_total_staked")):
+        conn.execute(f"ALTER TABLE network_info RENAME COLUMN {old} TO {new}")
+
+
 # Append only: a migration's position is its version number.
 MIGRATIONS = [
     _amounts_as_text,
     _staking_tokens,
     _rewards_per_token,
     _daily_rewards_per_token,
+    _bls381,
+    _fold_names,
 ]

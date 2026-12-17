@@ -65,7 +65,8 @@ class NetworkInfo:
     pulse_target_timestamp: int
     staking_requirement: int
     version: str
-    new_token_staking_requirement: int | None = None
+    fold_staking_requirement: int | None = None
+    bls381_active: bool = False
 
 
 class OxenRPC:
@@ -103,6 +104,22 @@ class OxenRPC:
             timeout=30,
         )
         return result
+
+    def bls381_rewards_request(self, eth_address: str) -> FutureJSON:
+        """Signs every reward currency's lifetime balance for the BLS12-381 contract. oxend's default
+        height (the block before its top one) lets nodes that haven't seen the top block sign."""
+        return self.FutureJSON(
+            "rpc.bls381_rewards_request",
+            args={"address": eth_address.lower().removeprefix("0x")},
+            timeout=30,
+        )
+
+    def bls381_exit_request(self, ed25519_pubkey: bytes, liquidate: bool) -> FutureJSON:
+        return self.FutureJSON(
+            "rpc.bls381_exit_request",
+            args={"pubkey": ed25519_pubkey.hex(), "liquidate": liquidate},
+            timeout=30,
+        )
 
     def bls_exit_liquidation_request(self, ed25519_pubkey: bytes, liquidate: bool) -> FutureJSON:
         return self.FutureJSON(
@@ -195,4 +212,5 @@ class OxenRPC:
             pulse_target_timestamp=info.get("pulse_target_timestamp", 0),
             staking_requirement=info.get("staking_requirement", 0),
             version=info.get("version", "NA"),
+            bls381_active=bool(info.get("bls381_active", False)),
         )

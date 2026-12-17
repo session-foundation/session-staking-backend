@@ -275,7 +275,7 @@ async def get_latency(w3: AsyncWeb3):
 async def handle_logs(config: EventScannerConfig, handler_context: NewHeadsSubscriptionContext, logs, depth, to_block):
     assert depth < 2
     depth += 1
-    deploy_topic = sn_contrib_factory.factory(config.addr_sn_contrib_factory).events["NewServiceNodeContributionContract"]().topic
+    deploy_topics = {event().topic for event in sn_contrib_factory.get_events(config.addr_sn_contrib_factory)}
     for event in logs:
         for _topic in event.get("topics", []):
             topic = _topic.to_0x_hex()
@@ -285,7 +285,7 @@ async def handle_logs(config: EventScannerConfig, handler_context: NewHeadsSubsc
                     data = get_event_data(async_w3.codec, abi, event)
                     await handler(data)
 
-                    if topic == deploy_topic:
+                    if topic in deploy_topics:
                         block = event["blockNumber"]
                         contract_address = data.args.get("contributorContract")
                         new_logs = []
@@ -354,8 +354,9 @@ async def monitor_events(config: EventScannerConfig, w3: AsyncWeb3, run_once_as_
     global_db_writer.defer_writing_arbitrum_events = False
     global_db_writer.write_deferred_arbitrum_events_to_db()
 
-    existing_sn_contract_addresses = global_db_reader.get_arbitrum_event_main_args_by_name(
-        "NewServiceNodeContributionContract")
+    existing_sn_contract_addresses = [
+        address for name in sn_contrib_factory.event_names
+        for address in global_db_reader.get_arbitrum_event_main_args_by_name(name)]
     for address in existing_sn_contract_addresses:
         assert is_checksum_address(
             address), f"Invalid existing NewServiceNodeContributionContract contract address: {address}"

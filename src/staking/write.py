@@ -77,9 +77,10 @@ class DBWriterStaking:
                         swarm,
                         swarm_id,
                         total_contributed,
-                        staking_token
+                        staking_token,
+                        pubkey_bls381
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         (
@@ -116,6 +117,7 @@ class DBWriterStaking:
                             node.get("swarm_id"),
                             amount_to_db(node.get("total_contributed")),
                             node.get("staking_token"),
+                            node.get("pubkey_bls381_uncompressed"),
                         )
                         for node in parsed_nodes
                     ),
@@ -232,9 +234,10 @@ class DBWriterStaking:
                         swarm,
                         swarm_id,
                         total_contributed,
-                        staking_token
+                        staking_token,
+                        pubkey_bls381
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     nodes,
                 )
@@ -346,7 +349,7 @@ class DBWriterStaking:
                         exit_type = ?,
                         liquidation_height = ?,
                         requested_unlock_height = COALESCE(?, requested_unlock_height)
-                    WHERE pubkey_bls = ?
+                    WHERE service_node_pubkey = ?
                     """,
                     (
                         (
@@ -354,7 +357,7 @@ class DBWriterStaking:
                             e.exit_type,
                             e.liquidation_height,
                             e.requested_unlock_height,
-                            e.pubkey_bls,
+                            e.service_node_pubkey,
                         )
                         for e in exit_list
                     )
@@ -366,10 +369,10 @@ class DBWriterStaking:
                 cursor.executemany(
                     """
                     UPDATE service_nodes_staging SET requested_unlock_height = ?
-                    WHERE pubkey_bls = ? AND requested_unlock_height = 0
+                    WHERE service_node_pubkey = ? AND requested_unlock_height = 0
                     """,
                     (
-                        (e.requested_unlock_height, e.pubkey_bls)
+                        (e.requested_unlock_height, e.service_node_pubkey)
                         for e in exit_list
                         if e.requested_unlock_height
                     )
@@ -389,7 +392,7 @@ class DBWriterStaking:
             node_count: int,
             total_staked: int,
             active_node_count: int,
-            new_token_total_staked: int | None = None,
+            fold_total_staked: int | None = None,
     ):
         self.log.perf.start("write_network_info_to_db")
         with closing(sql_connect_in_write_mode(self.db_path)) as connection:
@@ -413,10 +416,11 @@ class DBWriterStaking:
                         staking_requirement,
                         total_staked,
                         version,
-                        new_token_staking_requirement,
-                        new_token_total_staked
+                        fold_staking_requirement,
+                        fold_total_staked,
+                        bls381_active
                         )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         1,
@@ -435,8 +439,9 @@ class DBWriterStaking:
                         amount_to_db(network.staking_requirement),
                         amount_to_db(total_staked),
                         network.version,
-                        amount_to_db(network.new_token_staking_requirement),
-                        amount_to_db(new_token_total_staked),
+                        amount_to_db(network.fold_staking_requirement),
+                        amount_to_db(fold_total_staked),
+                        network.bls381_active,
                     ),
                 )
                 connection.commit()

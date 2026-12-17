@@ -16,7 +16,7 @@ from src.web3client.event_queue_manager import EventQueueManager
 
 class ServiceNodeContributionFactory(ContractWS):
     name = "ServiceNodeContributionFactory"
-    event_names = ["NewServiceNodeContributionContract"]
+    event_names = ["NewServiceNodeContributionContract", "NewServiceNodeContributionContractV2"]
 
     def __init__(self, w3: AsyncWeb3, db_writer: DBWriterStaking, db_reader: DBReaderStaking, log: logging,
                  event_queue: EventQueueManager | None = None, start_block: int = 0, topic_map = None, event_addresses = None):

@@ -76,8 +76,8 @@ def fetcher(db: str, requirements: StakingRequirements | None):
 READ = StakingRequirements(
     staking_requirement=SESH_REQUIREMENT,
     max_contributors=10,
-    new_token=FOLD,
-    new_token_staking_requirement=FOLD_REQUIREMENT,
+    fold_token=FOLD,
+    fold_staking_requirement=FOLD_REQUIREMENT,
 )
 
 
@@ -88,8 +88,8 @@ def test_the_contract_requirements_are_stored(db):
     assert int(stored.staking_requirement) == SESH_REQUIREMENT
     assert stored.max_stakers == 10
     assert int(stored.min_operator_contribution) == (SESH_REQUIREMENT - 1) // 4 + 1
-    assert int(stored.new_token_staking_requirement) == FOLD_REQUIREMENT
-    assert int(stored.new_token_total_staked) == FOLD_REQUIREMENT
+    assert int(stored.fold_staking_requirement) == FOLD_REQUIREMENT
+    assert int(stored.fold_total_staked) == FOLD_REQUIREMENT
 
 
 def test_a_failed_read_keeps_the_last_requirements_and_updates_the_rest(db):
@@ -104,8 +104,8 @@ def test_a_failed_read_keeps_the_last_requirements_and_updates_the_rest(db):
     assert int(stored.staking_requirement) == SESH_REQUIREMENT
     assert stored.max_stakers == 10
     assert int(stored.min_operator_contribution) == (SESH_REQUIREMENT - 1) // 4 + 1
-    assert int(stored.new_token_staking_requirement) == FOLD_REQUIREMENT
-    assert int(stored.new_token_total_staked) == FOLD_REQUIREMENT
+    assert int(stored.fold_staking_requirement) == FOLD_REQUIREMENT
+    assert int(stored.fold_total_staked) == FOLD_REQUIREMENT
 
 
 def test_nothing_is_written_before_a_read_has_worked(db):
@@ -132,18 +132,18 @@ def rewards_contract(**getters):
     return interface
 
 
-@pytest.mark.parametrize("new_token, new_requirement, expected", [
+@pytest.mark.parametrize("fold_token, fold_requirement, expected", [
     (FOLD, FOLD_REQUIREMENT, (FOLD, FOLD_REQUIREMENT)),
     ("0x" + "00" * 20, 0, (None, None)),
     (ContractLogicError("execution reverted"), ContractLogicError("execution reverted"), (None, None)),
 ])
-def test_the_new_token_is_none_until_the_contract_has_one(new_token, new_requirement, expected):
+def test_fold_is_none_until_the_contract_has_one(fold_token, fold_requirement, expected):
     read = rewards_contract(
         stakingRequirement=SESH_REQUIREMENT,
         maxContributors=10,
-        newToken=new_token,
-        newTokenStakingRequirement=new_requirement,
+        foldToken=fold_token,
+        foldStakingRequirement=fold_requirement,
     ).staking_requirements()
 
     assert (read.staking_requirement, read.max_contributors) == (SESH_REQUIREMENT, 10)
-    assert (read.new_token, read.new_token_staking_requirement) == expected
+    assert (read.fold_token, read.fold_staking_requirement) == expected

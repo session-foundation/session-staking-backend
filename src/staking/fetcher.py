@@ -21,7 +21,8 @@ from ..log import Log
 from ..oxen.rpc import ServiceNode, OxenRPC, NetworkInfo
 from ..util import format_seconds
 from ..log.time_keeper import TimeKeeper
-from ..util.parse import parse_bls_pubkey, eth_format, parse_amount
+from ..util.parse import eth_format, parse_amount
+from .contract_nodes import ContractIdLookup, NEW_NODE_EVENTS, contract_nodes_from_events
 from ..web3client.abi_manager import ABIManager
 from ..web3client.client import Web3Client
 from ..web3client.contracts.reward_rate_pool import RewardRatePoolInterface
@@ -51,18 +52,16 @@ def exit_events_from(exit_liquidation_list: list[dict], log) -> list[DBNodeExit]
     """The nodes oxend lists as having left, with how and when. A node that unlocked keeps its unlock height here."""
     exit_events = []
     for entry in exit_liquidation_list:
-        info = entry.get("info")
-        pubkey_bls = info.get("bls_public_key")
-        if pubkey_bls is None:
-            pubkey_bls = info.get("pubkey_bls")
-            if pubkey_bls is None:
-                log.warning(f"info.bls_public_key is None for bls_exit_liquidation_list entry: {entry}")
-                continue
+        info = entry.get("info") or {}
+        service_node_pubkey = entry.get("service_node_pubkey")
+        if service_node_pubkey is None:
+            log.warning(f"No service_node_pubkey in bls_exit_liquidation_list entry: {entry}")
+            continue
 
         exit_type = entry.get("type")
         exit_events.append(
             DBNodeExit(
-                pubkey_bls=pubkey_bls,
+                service_node_pubkey=service_node_pubkey,
                 deregistration_height=entry.get("height") if exit_type == "deregister" else None,
                 exit_type=exit_type,
                 liquidation_height=entry.get("liquidation_height"),
@@ -183,7 +182,7 @@ class App:
             max_events=config.backend.max_time_keeper_events,
         )
 
-        self.contract_id_map = {}
+        self.contract_ids = ContractIdLookup()
 
         self.bootstrap()
 
@@ -340,14 +339,14 @@ class App:
 
         requirements = self.apply_contract_requirements(network)
         if requirements is not None:
-            new_token = requirements.new_token
-            new_token_total_staked = staked_by_token.get(eth_format(new_token), 0) if new_token else None
+            fold_token = requirements.fold_token
+            fold_total_staked = staked_by_token.get(eth_format(fold_token), 0) if fold_token else None
             write_network_info = True
         else:
             # oxend 12 reports no requirements (0), and /info and /token serve this row: keep the last
             # ones read, and write nothing until a read has worked once.
             previous = self.apply_previous_requirements(network)
-            new_token_total_staked = amount_from_db(previous.new_token_total_staked) if previous else None
+            fold_total_staked = amount_from_db(previous.fold_total_staked) if previous else None
             write_network_info = previous is not None
         if write_network_info:
             self.db_writer.write_network_info_to_db(
@@ -355,7 +354,7 @@ class App:
                 node_count=node_count,
                 total_staked=staked_by_token.get(eth_format(config.backend.addr_token), 0),
                 active_node_count=active_node_count,
-                new_token_total_staked=new_token_total_staked,
+                fold_total_staked=fold_total_staked,
             )
 
         rewards_info = self.get_rewards_info()
@@ -379,7 +378,7 @@ class App:
         network.max_stakers = requirements.max_contributors
         # The contribution contract's minimumOperatorContribution: a quarter of the requirement, rounded up.
         network.min_operator_contribution = (requirements.staking_requirement - 1) // 4 + 1
-        network.new_token_staking_requirement = requirements.new_token_staking_requirement
+        network.fold_staking_requirement = requirements.fold_staking_requirement
         return requirements
 
     def apply_previous_requirements(self, network: NetworkInfo):
@@ -392,7 +391,7 @@ class App:
         network.staking_requirement = amount_from_db(previous.staking_requirement)
         network.max_stakers = previous.max_stakers
         network.min_operator_contribution = amount_from_db(previous.min_operator_contribution)
-        network.new_token_staking_requirement = amount_from_db(previous.new_token_staking_requirement)
+        network.fold_staking_requirement = amount_from_db(previous.fold_staking_requirement)
         return previous
 
     def fetch_service_node_list(self):
@@ -412,17 +411,13 @@ class App:
             self.log.debug("Fetched {} service nodes".format(len(nodes)))
 
             new_seed_events = self.db_reader.get_arbitrum_events_by_name("NewSeededServiceNode")
-            new_sn_events = self.db_reader.get_arbitrum_events_by_names(["NewServiceNodeV2", "NewServiceNodeV3"])
+            new_sn_events = self.db_reader.get_arbitrum_events_by_names(NEW_NODE_EVENTS)
 
             if len(new_seed_events)== 0 and len(new_sn_events) == 0:
                 self.log.warning("No new service node events found, waiting for new events")
                 return parsed_nodes, contributions, current_height, len(parsed_nodes), staked_by_token, active_node_count
 
-            for event in new_seed_events:
-                self.contract_id_map[parse_bls_pubkey(event.args["blsPubkey"])] = event.args["serviceNodeID"]
-
-            for event in new_sn_events:
-                self.contract_id_map[parse_bls_pubkey(event.args["pubkey"])] = event.args["serviceNodeID"]
+            self.contract_ids.update(contract_nodes_from_events(new_seed_events, new_sn_events))
 
             for node in nodes:
                 pubkey_bls = None
@@ -431,7 +426,7 @@ class App:
                         active_node_count += 1
 
                     pubkey_bls = node.get("pubkey_bls")
-                    contract_id = self.contract_id_map.get(pubkey_bls)
+                    contract_id = self.contract_ids.get(node)
                     if contract_id is None:
                         continue
                     node["contract_id"] = contract_id

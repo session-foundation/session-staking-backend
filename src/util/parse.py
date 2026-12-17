@@ -1,4 +1,5 @@
 import re
+from collections.abc import Mapping
 from typing import Callable, Any, Union
 from functools import partial
 
@@ -15,6 +16,22 @@ eth_regex = "0x[0-9a-fA-F]{40}"
 def parse_bls_pubkey(bls_pubkey: dict):
     x, y = bls_pubkey["X"], bls_pubkey["Y"]
     return f"{x:064x}{y:064x}"
+
+def parse_bls381_pubkey(words) -> str:
+    """An event's BLS12-381 key (bytes32[3]: bytes, or hex strings once read back from the database)
+    as 192 hex digits."""
+    return "".join(w.hex() if isinstance(w, bytes) else w.removeprefix("0x") for w in words)
+
+
+def parse_event_bls_pubkeys(pubkey) -> tuple[str | None, str | None]:
+    """An event's BLS key as (BN254 hex, BLS12-381 hex), one of them None: the BN254 contracts' events
+    carry an {X, Y} struct, the BLS12-381 contracts' a bytes32[3]."""
+    if pubkey is None:
+        return None, None
+    if isinstance(pubkey, Mapping):
+        return parse_bls_pubkey(pubkey), None
+    return None, parse_bls381_pubkey(pubkey)
+
 
 def parse_ed25519_pubkey(ed25519_pubkey: int):
     return f"{ed25519_pubkey:064x}"
