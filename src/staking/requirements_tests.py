@@ -137,20 +137,12 @@ def rewards_contract(**getters):
     ("0x" + "00" * 20, 0, (None, None)),
     (ContractLogicError("execution reverted"), ContractLogicError("execution reverted"), (None, None)),
 ])
-@pytest.mark.parametrize("token_getter, requirement_getter, other_token_getter, other_requirement_getter", [
-    ("foldToken", "foldStakingRequirement", "newToken", "newTokenStakingRequirement"),
-    ("newToken", "newTokenStakingRequirement", "foldToken", "foldStakingRequirement"),
-], ids=["bls381 contracts", "contracts before them"])
-def test_the_new_token_is_none_until_the_contract_has_one(
-    new_token, new_requirement, expected, token_getter, requirement_getter, other_token_getter,
-    other_requirement_getter,
-):
-    missing = ContractLogicError("execution reverted")
+def test_the_new_token_is_none_until_the_contract_has_one(new_token, new_requirement, expected):
     read = rewards_contract(
         stakingRequirement=SESH_REQUIREMENT,
         maxContributors=10,
-        **{token_getter: new_token, requirement_getter: new_requirement,
-           other_token_getter: missing, other_requirement_getter: missing},
+        foldToken=new_token,
+        foldStakingRequirement=new_requirement,
     ).staking_requirements()
 
     assert (read.staking_requirement, read.max_contributors) == (SESH_REQUIREMENT, 10)

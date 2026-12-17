@@ -15,14 +15,8 @@ REQUIREMENTS_ABI = [
         ("maxContributors", "uint256"),
         ("foldToken", "address"),
         ("foldStakingRequirement", "uint256"),
-        ("newToken", "address"),
-        ("newTokenStakingRequirement", "uint256"),
     )
 ]
-
-# The BLS12-381 contracts name the new token FOLD; the contracts before them (devnets only) don't.
-NEW_TOKEN_GETTERS = (("foldToken", "foldStakingRequirement"), ("newToken", "newTokenStakingRequirement"))
-
 
 @dataclass
 class StakingRequirements:
@@ -133,14 +127,12 @@ class ServiceNodeRewardsInterface(ContractInterface):
             staking_requirement=contract.functions.stakingRequirement().call(),
             max_contributors=contract.functions.maxContributors().call(),
         )
-        for token_getter, requirement_getter in NEW_TOKEN_GETTERS:
-            try:
-                new_token = getattr(contract.functions, token_getter)().call()
-            except (ContractLogicError, BadFunctionCallOutput):
-                continue
-            # The upgraded contract reports the zero address until it is given a new token.
-            if int(new_token, 16) != 0:
-                result.new_token = new_token
-                result.new_token_staking_requirement = getattr(contract.functions, requirement_getter)().call()
-            break
+        try:
+            new_token = contract.functions.foldToken().call()
+        except (ContractLogicError, BadFunctionCallOutput):
+            return result
+        # The upgraded contract reports the zero address until it is given a new token.
+        if int(new_token, 16) != 0:
+            result.new_token = new_token
+            result.new_token_staking_requirement = contract.functions.foldStakingRequirement().call()
         return result
