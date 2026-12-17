@@ -339,14 +339,14 @@ class App:
 
         requirements = self.apply_contract_requirements(network)
         if requirements is not None:
-            new_token = requirements.new_token
-            new_token_total_staked = staked_by_token.get(eth_format(new_token), 0) if new_token else None
+            fold_token = requirements.fold_token
+            fold_total_staked = staked_by_token.get(eth_format(fold_token), 0) if fold_token else None
             write_network_info = True
         else:
             # oxend 12 reports no requirements (0), and /info and /token serve this row: keep the last
             # ones read, and write nothing until a read has worked once.
             previous = self.apply_previous_requirements(network)
-            new_token_total_staked = amount_from_db(previous.new_token_total_staked) if previous else None
+            fold_total_staked = amount_from_db(previous.fold_total_staked) if previous else None
             write_network_info = previous is not None
         if write_network_info:
             self.db_writer.write_network_info_to_db(
@@ -354,7 +354,7 @@ class App:
                 node_count=node_count,
                 total_staked=staked_by_token.get(eth_format(config.backend.addr_token), 0),
                 active_node_count=active_node_count,
-                new_token_total_staked=new_token_total_staked,
+                fold_total_staked=fold_total_staked,
             )
 
         rewards_info = self.get_rewards_info()
@@ -378,7 +378,7 @@ class App:
         network.max_stakers = requirements.max_contributors
         # The contribution contract's minimumOperatorContribution: a quarter of the requirement, rounded up.
         network.min_operator_contribution = (requirements.staking_requirement - 1) // 4 + 1
-        network.new_token_staking_requirement = requirements.new_token_staking_requirement
+        network.fold_staking_requirement = requirements.fold_staking_requirement
         return requirements
 
     def apply_previous_requirements(self, network: NetworkInfo):
@@ -391,7 +391,7 @@ class App:
         network.staking_requirement = amount_from_db(previous.staking_requirement)
         network.max_stakers = previous.max_stakers
         network.min_operator_contribution = amount_from_db(previous.min_operator_contribution)
-        network.new_token_staking_requirement = amount_from_db(previous.new_token_staking_requirement)
+        network.fold_staking_requirement = amount_from_db(previous.fold_staking_requirement)
         return previous
 
     def fetch_service_node_list(self):

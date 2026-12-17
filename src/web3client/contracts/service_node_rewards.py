@@ -22,8 +22,8 @@ REQUIREMENTS_ABI = [
 class StakingRequirements:
     staking_requirement: int
     max_contributors: int
-    new_token: str | None = None
-    new_token_staking_requirement: int | None = None
+    fold_token: str | None = None
+    fold_staking_requirement: int | None = None
 
 
 class ServiceNodeRewardsRecipient:
@@ -128,11 +128,11 @@ class ServiceNodeRewardsInterface(ContractInterface):
             max_contributors=contract.functions.maxContributors().call(),
         )
         try:
-            new_token = contract.functions.foldToken().call()
+            fold_token = contract.functions.foldToken().call()
         except (ContractLogicError, BadFunctionCallOutput):
             return result
         # The upgraded contract reports the zero address until it is given a new token.
-        if int(new_token, 16) != 0:
-            result.new_token = new_token
-            result.new_token_staking_requirement = contract.functions.foldStakingRequirement().call()
+        if int(fold_token, 16) != 0:
+            result.fold_token = fold_token
+            result.fold_staking_requirement = contract.functions.foldStakingRequirement().call()
         return result

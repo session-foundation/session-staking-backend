@@ -132,8 +132,8 @@ class DBNetworkInfo:
     staking_requirement: int
     total_staked: int
     version: str
-    new_token_staking_requirement: int | None
-    new_token_total_staked: int | None
+    fold_staking_requirement: int | None
+    fold_total_staked: int | None
     bls381_active: bool = False
 
     def __post_init__(self):
@@ -143,8 +143,8 @@ class DBNetworkInfo:
             "min_operator_contribution",
             "staking_requirement",
             "total_staked",
-            "new_token_staking_requirement",
-            "new_token_total_staked",
+            "fold_staking_requirement",
+            "fold_total_staked",
         )
         if self.immutable_block_height is None:
             self.immutable_block_height = 0

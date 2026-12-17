@@ -65,7 +65,7 @@ class NetworkInfo:
     pulse_target_timestamp: int
     staking_requirement: int
     version: str
-    new_token_staking_requirement: int | None = None
+    fold_staking_requirement: int | None = None
     bls381_active: bool = False
 
 
