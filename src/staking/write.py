@@ -764,7 +764,8 @@ class DBWriterStaking:
                 connection.commit()
                 self.log.perf.end("write_update_contribution_contract_fee")
 
-    def write_update_contribution_contract_pubkeys(self, address: str, pubkey_bls: str, service_node_pubkey: str):
+    def write_update_contribution_contract_pubkeys(self, address: str, pubkey_bls: str | None,
+                                                   pubkey_bls381: str | None, service_node_pubkey: str):
         self.log.perf.start("write_update_contribution_contract_pubkeys")
         with closing(sql_connect_in_write_mode(self.db_path)) as connection:
             connection.execute("BEGIN IMMEDIATE")
@@ -772,13 +773,14 @@ class DBWriterStaking:
                 self.log.debug(f"Updating contribution contract pubkeys")
                 cursor.execute(
                     """
-                    INSERT INTO contribution_contracts (address, pubkey_bls, service_node_pubkey)
-                    VALUES (?, ?, ?)
+                    INSERT INTO contribution_contracts (address, pubkey_bls, pubkey_bls381, service_node_pubkey)
+                    VALUES (?, ?, ?, ?)
                     ON CONFLICT(address) DO UPDATE SET
                         pubkey_bls = excluded.pubkey_bls,
+                        pubkey_bls381 = excluded.pubkey_bls381,
                         service_node_pubkey = excluded.service_node_pubkey;
                     """,
-                    (address, pubkey_bls, service_node_pubkey),
+                    (address, pubkey_bls, pubkey_bls381, service_node_pubkey),
                 )
 
                 connection.commit()

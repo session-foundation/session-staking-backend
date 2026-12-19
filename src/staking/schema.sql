@@ -212,6 +212,7 @@ CREATE TABLE contribution_contracts (
     pubkey_bls BLOB,
     service_node_pubkey BLOB,
     status INTEGER NOT NULL DEFAULT 0,
+    pubkey_bls381 BLOB,
 
     PRIMARY KEY (address)
 );

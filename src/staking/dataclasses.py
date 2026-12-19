@@ -163,6 +163,8 @@ class DBContributionContract:
     pubkey_bls: str
     service_node_pubkey: str
     status: int
+    # A contract's BLS key is BN254 (`pubkey_bls`) before the switch to BLS12-381, BLS12-381 after it.
+    pubkey_bls381: str | None
     # Not in db but added after select
     contributors: list | None
     events: list | None
