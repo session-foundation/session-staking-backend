@@ -154,6 +154,10 @@ class OxenRPC:
                 "fill_pow_hash": False,
             },
         )
+    def get_block_rewards(self) -> FutureJSON:
+        # oxend has it from its BLS12-381 release: before, the request fails and get() gives None.
+        return self.FutureJSON("rpc.get_block_rewards")
+
     def get_hard_fork_info(self, height: int) -> FutureJSON:
         return self.FutureJSON(
             "rpc.hard_fork_info",

@@ -216,6 +216,28 @@ def create_app(config: StakingAppConfig) -> App:
             "version_info": get_latest_node_version_info_cached(),
         })
 
+    def get_block_rewards_uncached():
+        res = app.rpc.get_block_rewards().get()
+        if not res or "rewards" not in res:
+            return None
+        return {
+            "height": res["height"],
+            "rewards": {reward["token"]: str(int(reward["total_reward"], 16)) for reward in res["rewards"]},
+        }
+
+    @app.route("/block_rewards")
+    def route_get_block_rewards():
+        """
+        What the top block pays the service nodes, which split it equally, in each reward currency.
+
+        Returns:
+        - "block_rewards": null when oxend can't say (an oxend before its BLS12-381 release), else:
+          - "height": the block's height.
+          - "rewards": each reward currency's token address -> what the block pays in it (the pool's
+            payout and, for FOLD, its fixed emission), in atomic units, as a decimal string.
+        """
+        return json_res({"block_rewards": app.cache.get("block_rewards", getter=get_block_rewards_uncached, ttl=60)})
+
     def contract_nodes_and_exited():
         exited = {event.args["serviceNodeID"] for event in app.db_reader.get_arbitrum_events_by_names(EXIT_EVENTS)}
         nodes = contract_nodes_from_events(

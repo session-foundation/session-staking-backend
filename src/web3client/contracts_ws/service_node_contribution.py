@@ -57,10 +57,10 @@ class ContributionContract:
             self.log.warning(f"No new Ed25519 pubkey found for {self.address}")
             return
 
-        # The column holds BN254 keys: a node of the BLS12-381 contracts is known by its Ed25519 key.
-        pubkey_bls, _ = parse_event_bls_pubkeys(new_bls_pubkey)
+        pubkey_bls, pubkey_bls381 = parse_event_bls_pubkeys(new_bls_pubkey)
         service_node_pubkey = parse_ed25519_pubkey(new_ed25519_pubkey)
-        self.db_writer.write_update_contribution_contract_pubkeys(self.address, pubkey_bls, service_node_pubkey)
+        self.db_writer.write_update_contribution_contract_pubkeys(self.address, pubkey_bls, pubkey_bls381,
+                                                                  service_node_pubkey)
 
     def _upsert_contributor(self, address: str, beneficiary: str | None):
         self._contributors.setdefault(address, ContributionContractContributor(address=address, beneficiary=beneficiary))

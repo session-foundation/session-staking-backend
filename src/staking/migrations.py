@@ -178,6 +178,11 @@ def _fold_names(conn: sqlite3.Connection):
         conn.execute(f"ALTER TABLE network_info RENAME COLUMN {old} TO {new}")
 
 
+def _contract_bls381(conn: sqlite3.Connection):
+    # A contract of the BLS12-381 contracts has only this key; reads take the table's columns by position.
+    conn.execute("ALTER TABLE contribution_contracts ADD COLUMN pubkey_bls381 BLOB")
+
+
 # Append only: a migration's position is its version number.
 MIGRATIONS = [
     _amounts_as_text,
@@ -186,4 +191,5 @@ MIGRATIONS = [
     _daily_rewards_per_token,
     _bls381,
     _fold_names,
+    _contract_bls381,
 ]
